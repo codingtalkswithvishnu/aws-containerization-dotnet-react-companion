@@ -1,0 +1,86 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Optional Catalog model access; configure Drafts__Mode and Drafts__ModelId separately. No core order authority.",
+  "Parameters": {
+    "ClusterName": {
+      "Type": "String"
+    },
+    "Namespace": {
+      "Type": "String",
+      "Default": "shop-dev"
+    },
+    "PermittedModelArns": {
+      "Type": "CommaDelimitedList",
+      "Description": "Include an approved inference profile and its routed model ARNs when applicable"
+    }
+  },
+  "Resources": {
+    "CatalogRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "pods.eks.amazonaws.com"
+              },
+              "Action": [
+                "sts:AssumeRole",
+                "sts:TagSession"
+              ]
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "approved-models",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "bedrock:InvokeModel"
+                  ],
+                  "Resource": {
+                    "Ref": "PermittedModelArns"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Association": {
+      "Type": "AWS::EKS::PodIdentityAssociation",
+      "Properties": {
+        "ClusterName": {
+          "Ref": "ClusterName"
+        },
+        "Namespace": {
+          "Ref": "Namespace"
+        },
+        "ServiceAccount": "catalog",
+        "RoleArn": {
+          "Fn::GetAtt": [
+            "CatalogRole",
+            "Arn"
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "CatalogRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "CatalogRole",
+          "Arn"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+version: 0.2
+phases:
+  build:
+    commands:
+      - bash scripts/ci-build.sh
+artifacts:
+  files:
+    - rendered.yaml
+    - release-images.json
+    - build-evidence/**

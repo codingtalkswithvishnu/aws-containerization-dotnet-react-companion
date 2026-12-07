@@ -1,0 +1,160 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Private PostgreSQL and separate runtime secrets. Initialize schemas and roles before application deployment.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "PrivateSubnetIds": {
+      "Type": "List<AWS::EC2::Subnet::Id>"
+    },
+    "EngineVersion": {
+      "Type": "String",
+      "Description": "Select a currently supported PostgreSQL engine version in the target Region"
+    },
+    "DbClass": {
+      "Type": "String",
+      "Default": "db.t4g.micro"
+    },
+    "MultiAZ": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "Resources": {
+    "DatabaseGroup": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "Private database subnets",
+        "SubnetIds": {
+          "Ref": "PrivateSubnetIds"
+        }
+      }
+    },
+    "DatabaseSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "No ingress until a selected workload is connected",
+        "VpcId": {
+          "Ref": "VpcId"
+        }
+      }
+    },
+    "Database": {
+      "Type": "AWS::RDS::DBInstance",
+      "Properties": {
+        "Engine": "postgres",
+        "EngineVersion": {
+          "Ref": "EngineVersion"
+        },
+        "DBInstanceClass": {
+          "Ref": "DbClass"
+        },
+        "AllocatedStorage": "20",
+        "StorageType": "gp3",
+        "DBName": "shop",
+        "MasterUsername": "shop_admin",
+        "ManageMasterUserPassword": true,
+        "StorageEncrypted": true,
+        "PubliclyAccessible": false,
+        "MultiAZ": {
+          "Fn::If": [
+            "UseMultiAZ",
+            true,
+            false
+          ]
+        },
+        "BackupRetentionPeriod": 7,
+        "DeletionProtection": true,
+        "DBSubnetGroupName": {
+          "Ref": "DatabaseGroup"
+        },
+        "VPCSecurityGroups": [
+          {
+            "Ref": "DatabaseSecurityGroup"
+          }
+        ],
+        "EnableCloudwatchLogsExports": [
+          "postgresql"
+        ]
+      },
+      "DeletionPolicy": "Snapshot",
+      "UpdateReplacePolicy": "Snapshot"
+    },
+    "CatalogSecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "Catalog runtime database login; bootstrap SQL grants required",
+        "GenerateSecretString": {
+          "SecretStringTemplate": "{\"username\": \"catalog_runtime\"}",
+          "GenerateStringKey": "password",
+          "PasswordLength": 32,
+          "ExcludePunctuation": true
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "OrdersSecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "Orders runtime database login; bootstrap SQL grants required",
+        "GenerateSecretString": {
+          "SecretStringTemplate": "{\"username\": \"orders_runtime\"}",
+          "GenerateStringKey": "password",
+          "PasswordLength": 32,
+          "ExcludePunctuation": true
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    }
+  },
+  "Outputs": {
+    "DbHost": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Database",
+          "Endpoint.Address"
+        ]
+      }
+    },
+    "DatabaseSecurityGroupId": {
+      "Value": {
+        "Ref": "DatabaseSecurityGroup"
+      }
+    },
+    "AdminSecretArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Database",
+          "MasterUserSecret.SecretArn"
+        ]
+      }
+    },
+    "CatalogSecretArn": {
+      "Value": {
+        "Ref": "CatalogSecret"
+      }
+    },
+    "OrdersSecretArn": {
+      "Value": {
+        "Ref": "OrdersSecret"
+      }
+    }
+  },
+  "Conditions": {
+    "UseMultiAZ": {
+      "Fn::Equals": [
+        {
+          "Ref": "MultiAZ"
+        },
+        "true"
+      ]
+    }
+  }
+}

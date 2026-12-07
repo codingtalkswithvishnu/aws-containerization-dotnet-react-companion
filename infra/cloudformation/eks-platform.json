@@ -1,0 +1,325 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "EKS managed-node foundation. Public API is CIDR-restricted, private API enabled. Controller/add-on preparation is separate.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "PrivateSubnetIds": {
+      "Type": "List<AWS::EC2::Subnet::Id>"
+    },
+    "KubernetesVersion": {
+      "Type": "String",
+      "AllowedPattern": "1\\.[0-9]+",
+      "Description": "Select a currently supported EKS Kubernetes version"
+    },
+    "OperatorRoleArn": {
+      "Type": "String"
+    },
+    "PublicAccessCidr": {
+      "Type": "String",
+      "AllowedPattern": "[0-9.]+/[0-9]+"
+    },
+    "DatabaseSecurityGroupId": {
+      "Type": "AWS::EC2::SecurityGroup::Id"
+    },
+    "NodeType": {
+      "Type": "String",
+      "Default": "t3.medium"
+    }
+  },
+  "Resources": {
+    "ClusterRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "eks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSClusterPolicy"
+          }
+        ]
+      }
+    },
+    "ControlPlaneLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/eks/${AWS::StackName}/cluster"
+        },
+        "RetentionInDays": 30
+      }
+    },
+    "ExtraControlPlaneSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "GroupDescription": "Additional control plane group; EKS creates its cluster group separately"
+      }
+    },
+    "NodeRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonEKSWorkerNodePolicy"
+          },
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonEC2ContainerRegistryPullOnly"
+          }
+        ]
+      }
+    },
+    "CniRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "pods.eks.amazonaws.com"
+              },
+              "Action": [
+                "sts:AssumeRole",
+                "sts:TagSession"
+              ]
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonEKS_CNI_Policy"
+          }
+        ]
+      }
+    },
+    "Cluster": {
+      "Type": "AWS::EKS::Cluster",
+      "Properties": {
+        "Name": {
+          "Ref": "AWS::StackName"
+        },
+        "Version": {
+          "Ref": "KubernetesVersion"
+        },
+        "RoleArn": {
+          "Fn::GetAtt": [
+            "ClusterRole",
+            "Arn"
+          ]
+        },
+        "AccessConfig": {
+          "AuthenticationMode": "API",
+          "BootstrapClusterCreatorAdminPermissions": false
+        },
+        "ResourcesVpcConfig": {
+          "SubnetIds": {
+            "Ref": "PrivateSubnetIds"
+          },
+          "SecurityGroupIds": [
+            {
+              "Ref": "ExtraControlPlaneSecurityGroup"
+            }
+          ],
+          "EndpointPrivateAccess": true,
+          "EndpointPublicAccess": true,
+          "PublicAccessCidrs": [
+            {
+              "Ref": "PublicAccessCidr"
+            }
+          ]
+        },
+        "Logging": {
+          "ClusterLogging": {
+            "EnabledTypes": [
+              {
+                "Type": "api"
+              },
+              {
+                "Type": "audit"
+              },
+              {
+                "Type": "authenticator"
+              },
+              {
+                "Type": "controllerManager"
+              },
+              {
+                "Type": "scheduler"
+              }
+            ]
+          }
+        }
+      },
+      "DependsOn": "ControlPlaneLogs"
+    },
+    "OperatorAccess": {
+      "Type": "AWS::EKS::AccessEntry",
+      "Properties": {
+        "ClusterName": {
+          "Ref": "Cluster"
+        },
+        "PrincipalArn": {
+          "Ref": "OperatorRoleArn"
+        },
+        "Type": "STANDARD",
+        "AccessPolicies": [
+          {
+            "PolicyArn": {
+              "Fn::Sub": "arn:${AWS::Partition}:eks::aws:cluster-access-policy/AmazonEKSClusterAdminPolicy"
+            },
+            "AccessScope": {
+              "Type": "cluster"
+            }
+          }
+        ]
+      }
+    },
+    "Nodes": {
+      "Type": "AWS::EKS::Nodegroup",
+      "Properties": {
+        "ClusterName": {
+          "Ref": "Cluster"
+        },
+        "NodeRole": {
+          "Fn::GetAtt": [
+            "NodeRole",
+            "Arn"
+          ]
+        },
+        "Subnets": {
+          "Ref": "PrivateSubnetIds"
+        },
+        "AmiType": "AL2023_x86_64_STANDARD",
+        "InstanceTypes": [
+          {
+            "Ref": "NodeType"
+          }
+        ],
+        "ScalingConfig": {
+          "MinSize": 2,
+          "DesiredSize": 2,
+          "MaxSize": 4
+        },
+        "UpdateConfig": {
+          "MaxUnavailable": 1
+        }
+      }
+    },
+    "PodIdentityAgent": {
+      "Type": "AWS::EKS::Addon",
+      "Properties": {
+        "ClusterName": {
+          "Ref": "Cluster"
+        },
+        "AddonName": "eks-pod-identity-agent"
+      }
+    },
+    "Cni": {
+      "Type": "AWS::EKS::Addon",
+      "Properties": {
+        "ClusterName": {
+          "Ref": "Cluster"
+        },
+        "AddonName": "vpc-cni",
+        "PodIdentityAssociations": [
+          {
+            "RoleArn": {
+              "Fn::GetAtt": [
+                "CniRole",
+                "Arn"
+              ]
+            },
+            "ServiceAccount": "aws-node"
+          }
+        ]
+      },
+      "DependsOn": "PodIdentityAgent"
+    },
+    "CoreDns": {
+      "Type": "AWS::EKS::Addon",
+      "Properties": {
+        "ClusterName": {
+          "Ref": "Cluster"
+        },
+        "AddonName": "coredns"
+      },
+      "DependsOn": "Nodes"
+    },
+    "KubeProxy": {
+      "Type": "AWS::EKS::Addon",
+      "Properties": {
+        "ClusterName": {
+          "Ref": "Cluster"
+        },
+        "AddonName": "kube-proxy"
+      }
+    },
+    "DatabaseIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "DatabaseSecurityGroupId"
+        },
+        "SourceSecurityGroupId": {
+          "Fn::GetAtt": [
+            "Cluster",
+            "ClusterSecurityGroupId"
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432
+      }
+    }
+  },
+  "Outputs": {
+    "ClusterName": {
+      "Value": {
+        "Ref": "Cluster"
+      }
+    },
+    "ClusterArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Cluster",
+          "Arn"
+        ]
+      }
+    },
+    "ClusterSecurityGroupId": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Cluster",
+          "ClusterSecurityGroupId"
+        ]
+      }
+    }
+  }
+}

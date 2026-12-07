@@ -1,0 +1,1 @@
+{"name":"everyday-shop-web","private":true,"type":"module","scripts":{"build":"vite build --mode customer && vite build --mode staff","dev:customer":"vite --mode customer --port 3001 --host 127.0.0.1","dev:staff":"vite --mode staff --port 3002 --host 127.0.0.1"},"dependencies":{"react":"19.3.1","react-dom":"19.3.1"},"devDependencies":{"vite":"7.3.8"}}

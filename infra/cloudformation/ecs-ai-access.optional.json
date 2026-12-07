@@ -1,0 +1,41 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Optional model permission for the existing Catalog task role. Update draft mode/model through the ECS stack separately.",
+  "Parameters": {
+    "CatalogTaskRoleName": {
+      "Type": "String"
+    },
+    "PermittedModelArns": {
+      "Type": "CommaDelimitedList",
+      "Description": "The approved model/profile and routed model ARNs"
+    }
+  },
+  "Resources": {
+    "ModelAccess": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": "approved-description-draft-models",
+        "Roles": [
+          {
+            "Ref": "CatalogTaskRoleName"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Action": [
+                "bedrock:InvokeModel"
+              ],
+              "Resource": {
+                "Ref": "PermittedModelArns"
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "Outputs": {}
+}

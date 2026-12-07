@@ -1,0 +1,33 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "One resource teaches parameters, references, outputs and retention.",
+  "Parameters": {
+    "Environment": {
+      "Type": "String",
+      "AllowedValues": [
+        "dev",
+        "qa",
+        "prod"
+      ],
+      "Default": "dev"
+    }
+  },
+  "Resources": {
+    "ApplicationLog": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/everyday-shop/${Environment}/primer"
+        },
+        "RetentionInDays": 14
+      }
+    }
+  },
+  "Outputs": {
+    "LogGroupName": {
+      "Value": {
+        "Ref": "ApplicationLog"
+      }
+    }
+  }
+}

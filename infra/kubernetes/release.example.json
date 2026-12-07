@@ -1,0 +1,15 @@
+{
+  "namespace":"shop-dev",
+  "hostname":"shop.example.invalid",
+  "dbHost":"replace-with-reviewed-rds-endpoint",
+  "authority":"https://cognito-idp.eu-central-1.amazonaws.com/replace-with-pool",
+  "clientId":"replace-with-public-browser-client-id",
+  "authDomain":"https://replace-with-domain.auth.eu-central-1.amazoncognito.com",
+  "certificateArn":"arn:aws:acm:eu-central-1:111122223333:certificate/replace-with-certificate",
+  "images":{
+    "catalog":"registry.example.invalid/shop-catalog@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "orders":"registry.example.invalid/shop-orders@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "customer":"registry.example.invalid/shop-customer@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "staff":"registry.example.invalid/shop-staff@sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+  }
+}

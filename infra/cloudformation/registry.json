@@ -1,0 +1,124 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Immutable application repositories. Configure registry scanning separately; retain rollback digests.",
+  "Parameters": {
+    "Project": {
+      "Type": "String",
+      "Default": "everyday-shop"
+    }
+  },
+  "Resources": {
+    "Catalog": {
+      "Type": "AWS::ECR::Repository",
+      "Properties": {
+        "RepositoryName": {
+          "Fn::Sub": "${Project}-catalog"
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "Orders": {
+      "Type": "AWS::ECR::Repository",
+      "Properties": {
+        "RepositoryName": {
+          "Fn::Sub": "${Project}-orders"
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "Customer": {
+      "Type": "AWS::ECR::Repository",
+      "Properties": {
+        "RepositoryName": {
+          "Fn::Sub": "${Project}-customer"
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "Staff": {
+      "Type": "AWS::ECR::Repository",
+      "Properties": {
+        "RepositoryName": {
+          "Fn::Sub": "${Project}-staff"
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    },
+    "Legacy": {
+      "Type": "AWS::ECR::Repository",
+      "Properties": {
+        "RepositoryName": {
+          "Fn::Sub": "${Project}-legacy"
+        },
+        "ImageTagMutability": "IMMUTABLE",
+        "EncryptionConfiguration": {
+          "EncryptionType": "AES256"
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain"
+    }
+  },
+  "Outputs": {
+    "CatalogUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Catalog",
+          "RepositoryUri"
+        ]
+      }
+    },
+    "OrdersUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Orders",
+          "RepositoryUri"
+        ]
+      }
+    },
+    "CustomerUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Customer",
+          "RepositoryUri"
+        ]
+      }
+    },
+    "StaffUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Staff",
+          "RepositoryUri"
+        ]
+      }
+    },
+    "LegacyUri": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Legacy",
+          "RepositoryUri"
+        ]
+      }
+    }
+  }
+}

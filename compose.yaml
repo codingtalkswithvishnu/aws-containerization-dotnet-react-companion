@@ -1,0 +1,56 @@
+name: everyday-shop
+services:
+  database:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: local-learning-only
+    volumes:
+      - shop-data:/var/lib/postgresql/data
+      - ./scripts/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U shop -d shop']
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  catalog:
+    build:
+      context: .
+      args: { PROJECT: Shop.Catalog }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DemoAuth: 'true'
+      Drafts__Mode: Local
+      ConnectionStrings__Shop: Host=database;Database=shop;Username=shop;Password=local-learning-only;Maximum Pool Size=10
+    depends_on:
+      database: { condition: service_healthy }
+    ports: ['127.0.0.1:5081:8080']
+  orders:
+    build:
+      context: .
+      args: { PROJECT: Shop.Orders }
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      DemoAuth: 'true'
+      CatalogUrl: http://catalog:8080/
+      ConnectionStrings__Shop: Host=database;Database=shop;Username=shop;Password=local-learning-only;Maximum Pool Size=10
+    depends_on:
+      database: { condition: service_healthy }
+    ports: ['127.0.0.1:5082:8080']
+  customer:
+    build:
+      context: ./frontends
+      args: { APP: customer, WEB_PATH: . }
+    ports: ['127.0.0.1:8081:8080']
+    volumes: ['./frontends/nginx.local.conf:/etc/nginx/conf.d/default.conf:ro']
+    depends_on: [catalog, orders]
+  staff:
+    build:
+      context: ./frontends
+      args: { APP: staff, WEB_PATH: staff }
+    ports: ['127.0.0.1:8082:8080']
+    volumes: ['./frontends/nginx.local.conf:/etc/nginx/conf.d/default.conf:ro']
+    depends_on: [catalog, orders]
+volumes:
+  shop-data:
