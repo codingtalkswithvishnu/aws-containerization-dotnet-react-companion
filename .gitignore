@@ -14,3 +14,7 @@ release-images.json
 secrets/
 **/appsettings.*.local.json
 **/release.*.local.json
+
+# Python execution caches are not companion source.
+__pycache__/
+*.py[cod]
