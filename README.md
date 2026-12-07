@@ -47,6 +47,8 @@ Select a supported Region, RDS engine version and EKS Kubernetes/add-on versions
 
 CloudFormation owns AWS resources. The selected Kubernetes delivery route owns the application's objects. The namespace, database Secrets, ALB controller and other platform prerequisites must be prepared separately before deployment. Do not make CloudFormation, a direct pipeline and Argo CD simultaneously own the same Kubernetes object.
 
+`scripts/prepare_parameters.py TEMPLATE --output PATH` prepares an offline worksheet for required CloudFormation parameters. Replace every placeholder with reviewed target outputs and inspect optional defaults; it refuses to overwrite an existing worksheet. `scripts/prepare_controller_template.py POLICY --sha256 REVIEWED_DIGEST --output PATH` wraps a reviewed version-specific upstream AWS Load Balancer Controller policy in a CloudFormation role/policy/Pod Identity template. Obtain and review the policy for the intended controller release; the helper verifies byte identity, not whether the policy is appropriate. Helm separately owns the controller's Kubernetes installation. Neither helper calls AWS.
+
 Copy `infra/kubernetes/release.example.json` to a reviewed target file and replace all placeholder infrastructure values. Supply approved image digests. Render without making cluster calls:
 
 ```bash
@@ -54,6 +56,8 @@ python3 scripts/render_kubernetes.py path/to/release.dev.json --output artifacts
 ```
 
 The EKS pipeline template deploys one target environment. Its source connection, target configuration, controllers, namespace and secrets are prerequisites. It runs tests and builds four images, records digests, requires release review, applies manifests and requires post-deployment acceptance. It is not an already-installed multi-account promotion system. The manuscript develops promotion and GitOps alternatives with their separate authority and artifact requirements.
+
+The optional HPA example requires a working resource-metrics API. Set `"autoscaledServices":["catalog"]` in the reviewed release JSON to omit Catalog's fixed replica field, then deliberately transfer any existing field ownership to the HPA. Merely applying both a fixed count and an HPA creates competing scale decisions. The example HPA namespace must match the target.
 
 ## Meaningful checks and limits
 
