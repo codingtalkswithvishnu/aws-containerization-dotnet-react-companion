@@ -1,0 +1,4 @@
+# Add only when native backends need a loopback connection to the disposable database.
+services:
+  database:
+    ports: ['127.0.0.1:54329:5432']

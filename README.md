@@ -24,7 +24,7 @@ In `frontends`, run `npm ci`, then `npm run dev:customer` and `npm run dev:staff
 
 Use `CatalogUrl` on the legacy host to disable its Catalog API and make its remaining order path call the extracted Catalog. `scripts/local_router.py` supplies a local-only strangler facade. Coexistence and final route files keep destinations reviewable.
 
-The durable path uses `scripts/schema.sql` and `Shop.DataTool`. Set the administrative connection and three runtime passwords through a protected local environment, then run `dotnet run --project src/Shop.DataTool -- initialize`. Read the book's migration chapter before `copy-catalog` or `copy-orders`: both writers must be stopped, the target must be empty or identical, and the operator must explicitly set `SHOP_WRITERS_STOPPED=true`. The tool refuses conflicting target data. It is a bounded same-database teaching copy, not zero-downtime or cross-cloud replication.
+The durable path uses `scripts/schema.sql` and `Shop.DataTool`. Set the administrative connection and three runtime passwords through a protected local environment, then run `dotnet run --project src/Shop.DataTool -- initialize` for the legacy/migration fixture. That leaves target data empty. `initialize-target` also applies the separate target seed for a fresh synthetic target. The Compose stack uses the target fixture at first initialization. Read the book's migration chapter before `copy-catalog` or `copy-orders`: both writers must be stopped, the target must be empty or identical, and the operator must explicitly set `SHOP_WRITERS_STOPPED=true`. The tool refuses conflicting target data. It is a bounded same-database teaching copy, not zero-downtime or cross-cloud replication.
 
 ## Local containers
 
@@ -56,6 +56,10 @@ python3 scripts/render_kubernetes.py path/to/release.dev.json --output artifacts
 The EKS pipeline template deploys one target environment. Its source connection, target configuration, controllers, namespace and secrets are prerequisites. It runs tests and builds four images, records digests, requires release review, applies manifests and requires post-deployment acceptance. It is not an already-installed multi-account promotion system. The manuscript develops promotion and GitOps alternatives with their separate authority and artifact requirements.
 
 ## Meaningful checks and limits
+
+The reusable native browser journey is in `frontends/tests/journey.spec.js`. With supported .NET/Node tools on PATH, run `npm ci`, `npx playwright install chromium` and `npx playwright test` from `frontends`. The test configuration can start the native legacy API and both Vite applications; CI uses fresh processes. It tests owner-scoped submission and staff dispatch plus the local draft-review screen. Real token, database and container checks remain separate.
+
+`learning/outbox` contains an optional actual-SQL transaction/inbox lab with a controlled delivery fixture. It is separate from baseline event publication and does not simulate AWS delivery permissions or broker guarantees.
 
 `tests/Shop.Tests` exercises domain behavior, real native HTTP, duplicate requests, ownership, staff actions, concurrent versions, separate Catalog calls, dependency failure and signed local access tokens. `tests/Shop.DatabaseChecks` requires an explicitly configured disposable localhost database named `shop_test`; it exercises actual PostgreSQL constraints, snapshots, concurrency and cross-schema refusal. Do not point it at production.
 

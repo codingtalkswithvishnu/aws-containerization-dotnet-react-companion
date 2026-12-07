@@ -5,6 +5,42 @@ on:
 permissions:
   contents: read
 jobs:
+  podman:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Linux rootless runtime and Compose provider
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y podman podman-compose
+          podman version
+          podman-compose version
+      - name: Run Podman application stack
+        env:
+          PODMAN_COMPOSE_PROVIDER: podman-compose
+        run: |
+          podman compose -f compose.yaml up --build -d
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:5081/health/ready >/dev/null && curl -fsS http://127.0.0.1:5082/health/ready >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8081/ >/dev/null
+          curl -fsS http://127.0.0.1:8082/staff/ >/dev/null
+          python3 scripts/http_smoke.py
+      - name: Preserve Podman evidence and clean disposable data
+        if: always()
+        env:
+          PODMAN_COMPOSE_PROVIDER: podman-compose
+        run: |
+          mkdir -p artifacts
+          podman compose logs > artifacts/podman.log 2>&1 || true
+          podman compose down --volumes || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: podman-checks
+          path: artifacts
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -50,6 +86,11 @@ jobs:
           cfn-lint infra/cloudformation/*.json
           python3 scripts/render_kubernetes.py infra/kubernetes/release.example.json --allow-example --output artifacts/rendered.example.yaml
           bash -n scripts/ci-build.sh
+      - name: Native browser acceptance
+        working-directory: frontends
+        run: |
+          npx playwright install --with-deps chromium
+          npx playwright test
       - name: Real local container stack
         run: |
           docker compose -f compose.yaml config --quiet

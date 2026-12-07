@@ -1,0 +1,129 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Metric filters, dashboard and owned alarm actions for one existing JSON application log group. Thresholds are examples, not validated production objectives.",
+  "Parameters": {
+    "ApplicationLogGroupName": {
+      "Type": "String"
+    },
+    "NotificationTopicArn": {
+      "Type": "String",
+      "Description": "An approved SNS topic with a verified operating owner/subscription"
+    }
+  },
+  "Resources": {
+    "HttpErrors": {
+      "Type": "AWS::Logs::MetricFilter",
+      "Properties": {
+        "LogGroupName": {
+          "Ref": "ApplicationLogGroupName"
+        },
+        "FilterPattern": "{ $.State.Status >= 500 }",
+        "MetricTransformations": [
+          {
+            "MetricNamespace": {
+              "Fn::Sub": "EverydayShop/${AWS::StackName}"
+            },
+            "MetricName": "HttpServerFailures",
+            "MetricValue": "1",
+            "DefaultValue": 0,
+            "Unit": "Count"
+          }
+        ]
+      }
+    },
+    "LogDelivery": {
+      "Type": "AWS::Logs::MetricFilter",
+      "Properties": {
+        "LogGroupName": {
+          "Ref": "ApplicationLogGroupName"
+        },
+        "FilterPattern": "",
+        "MetricTransformations": [
+          {
+            "MetricNamespace": {
+              "Fn::Sub": "EverydayShop/${AWS::StackName}"
+            },
+            "MetricName": "LogRecords",
+            "MetricValue": "1",
+            "DefaultValue": 0,
+            "Unit": "Count"
+          }
+        ]
+      }
+    },
+    "HttpErrorAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": {
+          "Fn::Sub": "${AWS::StackName}-http-errors"
+        },
+        "AlarmDescription": "Repeated HTTP server failures; inspect the actual operation and dependency boundary",
+        "Namespace": {
+          "Fn::Sub": "EverydayShop/${AWS::StackName}"
+        },
+        "MetricName": "HttpServerFailures",
+        "Statistic": "Sum",
+        "Period": 60,
+        "EvaluationPeriods": 3,
+        "DatapointsToAlarm": 2,
+        "Threshold": 5,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "missing",
+        "AlarmActions": [
+          {
+            "Ref": "NotificationTopicArn"
+          }
+        ]
+      }
+    },
+    "MissingLogsAlarm": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": {
+          "Fn::Sub": "${AWS::StackName}-missing-logs"
+        },
+        "AlarmDescription": "Expected health/request logs absent; investigate application and telemetry delivery, not only traffic",
+        "Namespace": {
+          "Fn::Sub": "EverydayShop/${AWS::StackName}"
+        },
+        "MetricName": "LogRecords",
+        "Statistic": "Sum",
+        "Period": 60,
+        "EvaluationPeriods": 3,
+        "Threshold": 1,
+        "ComparisonOperator": "LessThanThreshold",
+        "TreatMissingData": "breaching",
+        "AlarmActions": [
+          {
+            "Ref": "NotificationTopicArn"
+          }
+        ]
+      }
+    },
+    "Dashboard": {
+      "Type": "AWS::CloudWatch::Dashboard",
+      "Properties": {
+        "DashboardBody": {
+          "Fn::Sub": "{\"widgets\": [{\"type\": \"metric\", \"x\": 0, \"y\": 0, \"width\": 12, \"height\": 6, \"properties\": {\"title\": \"HTTP server failures\", \"region\": \"${AWS::Region}\", \"stat\": \"Sum\", \"period\": 60, \"metrics\": [[\"EverydayShop/${AWS::StackName}\", \"HttpServerFailures\"]]}}, {\"type\": \"metric\", \"x\": 12, \"y\": 0, \"width\": 12, \"height\": 6, \"properties\": {\"title\": \"Log delivery (expected heartbeat)\", \"region\": \"${AWS::Region}\", \"stat\": \"Sum\", \"period\": 60, \"metrics\": [[\"EverydayShop/${AWS::StackName}\", \"LogRecords\"]]}}]}"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "DashboardName": {
+      "Value": {
+        "Ref": "Dashboard"
+      }
+    },
+    "HttpAlarmName": {
+      "Value": {
+        "Ref": "HttpErrorAlarm"
+      }
+    },
+    "MissingTelemetryAlarmName": {
+      "Value": {
+        "Ref": "MissingLogsAlarm"
+      }
+    }
+  }
+}

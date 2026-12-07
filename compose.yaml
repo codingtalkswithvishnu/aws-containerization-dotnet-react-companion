@@ -9,6 +9,7 @@ services:
     volumes:
       - shop-data:/var/lib/postgresql/data
       - ./scripts/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./scripts/seed-target.sql:/docker-entrypoint-initdb.d/02-seed-target.sql:ro
     healthcheck:
       test: [CMD-SHELL, 'pg_isready -U shop -d shop']
       interval: 5s

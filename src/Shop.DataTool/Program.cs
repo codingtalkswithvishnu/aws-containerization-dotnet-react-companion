@@ -2,15 +2,20 @@ using Npgsql;
 using System.Security.Cryptography;
 using System.Text;
 
-if(args.Length!=1 || args[0] is not ("initialize" or "copy-catalog" or "copy-orders"))
-    throw new ArgumentException("Use initialize, copy-catalog or copy-orders from the companion root");
+if(args.Length!=1 || args[0] is not ("initialize" or "initialize-target" or "copy-catalog" or "copy-orders"))
+    throw new ArgumentException("Use initialize, initialize-target, copy-catalog or copy-orders from the companion root");
 var connection=Environment.GetEnvironmentVariable("SHOP_ADMIN_CONNECTION")??throw new InvalidOperationException("SHOP_ADMIN_CONNECTION required");
 await using var source=NpgsqlDataSource.Create(connection);
 await using var database=await source.OpenConnectionAsync();
-if(args[0]=="initialize")
+await using(var timezone=new NpgsqlCommand("SET TIME ZONE 'UTC'",database))await timezone.ExecuteNonQueryAsync();
+if(args[0] is "initialize" or "initialize-target")
 {
     var schema=await File.ReadAllTextAsync("scripts/schema.sql");
     await using(var command=new NpgsqlCommand(schema,database))await command.ExecuteNonQueryAsync();
+    if(args[0]=="initialize-target")
+    {
+        await using var seed=new NpgsqlCommand(await File.ReadAllTextAsync("scripts/seed-target.sql"),database);await seed.ExecuteNonQueryAsync();
+    }
     foreach(var (name,variable,schemaName,table) in new[]{("catalog_runtime","CATALOG_DB_PASSWORD","catalog","products"),("orders_runtime","ORDERS_DB_PASSWORD","orders","purchases"),("legacy_runtime","LEGACY_DB_PASSWORD","legacy","")})
     {
         var password=Environment.GetEnvironmentVariable(variable)??throw new InvalidOperationException(variable+" required");

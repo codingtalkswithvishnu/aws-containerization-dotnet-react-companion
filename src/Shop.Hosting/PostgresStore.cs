@@ -7,8 +7,8 @@ public sealed class PostgresStore(NpgsqlDataSource source, ServiceKind kind) : I
 {
     private string Catalog => kind==ServiceKind.Legacy ? "legacy.products" : "catalog.products";
     private string Purchases => kind==ServiceKind.Legacy ? "legacy.orders" : "orders.purchases";
-    private const string Columns = "id,owner,request_key,fingerprint,sku,product_name,unit_price_cents,quantity,status,version";
-    private static Purchase Read(NpgsqlDataReader r) => new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetString(5),r.GetInt32(6),r.GetInt32(7),r.GetString(8),r.GetInt32(9));
+    private const string Columns = "id,owner,request_key,fingerprint,sku,product_name,unit_price_cents,quantity,status,version,created_at,updated_at";
+    private static Purchase Read(NpgsqlDataReader r) => new(r.GetGuid(0),r.GetString(1),r.GetString(2),r.GetString(3),r.GetString(4),r.GetString(5),r.GetInt32(6),r.GetInt32(7),r.GetString(8),r.GetInt32(9),r.GetFieldValue<DateTimeOffset>(10),r.GetFieldValue<DateTimeOffset>(11));
     private async Task<IReadOnlyList<Purchase>> Query(string sql, CancellationToken ct, params object[] values)
     {
         await using var cmd=source.CreateCommand(sql);
@@ -40,7 +40,7 @@ public sealed class PostgresStore(NpgsqlDataSource source, ServiceKind kind) : I
     public Task<IReadOnlyList<Purchase>> Orders(string? owner,CancellationToken ct) => owner is null ? Query($"SELECT {Columns} FROM {Purchases} ORDER BY id LIMIT 100",ct) : Query($"SELECT {Columns} FROM {Purchases} WHERE owner=$1 ORDER BY id LIMIT 100",ct,owner);
     public async Task<Purchase> Insert(Purchase o,PlaceOrder input,CancellationToken ct)
     {
-        var rows=await Query($"INSERT INTO {Purchases} ({Columns}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT(owner,request_key) DO NOTHING RETURNING {Columns}",ct,o.Id,o.Owner,o.RequestKey,o.Fingerprint,o.Sku,o.ProductName,o.UnitPriceCents,o.Quantity,o.Status,o.Version);
+        var rows=await Query($"INSERT INTO {Purchases} ({Columns}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(owner,request_key) DO NOTHING RETURNING {Columns}",ct,o.Id,o.Owner,o.RequestKey,o.Fingerprint,o.Sku,o.ProductName,o.UnitPriceCents,o.Quantity,o.Status,o.Version,o.CreatedAt,o.UpdatedAt);
         if(rows.Count==1)return rows[0];
         var existing=await Find(o.Owner,o.RequestKey,ct) ?? throw new InvalidOperationException("Conflicting order disappeared");
         return Rules.Repeat(existing,input);
@@ -49,7 +49,7 @@ public sealed class PostgresStore(NpgsqlDataSource source, ServiceKind kind) : I
     {
         var order=await Order(id,ct) ?? throw new BusinessFault("order_not_found",404);
         var next=Rules.Transition(order,change,subject,staff);
-        var rows=await Query($"UPDATE {Purchases} SET status=$1,version=$2 WHERE id=$3 AND version=$4 RETURNING {Columns}",ct,next.Status,next.Version,id,order.Version);
+        var rows=await Query($"UPDATE {Purchases} SET status=$1,version=$2,updated_at=$5 WHERE id=$3 AND version=$4 RETURNING {Columns}",ct,next.Status,next.Version,id,order.Version,next.UpdatedAt);
         return rows.Count==1 ? rows[0] : throw new BusinessFault("version_conflict",409);
     }
     public async Task Ready(CancellationToken ct)

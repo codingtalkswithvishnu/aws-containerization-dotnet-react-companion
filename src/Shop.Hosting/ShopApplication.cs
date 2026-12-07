@@ -27,7 +27,7 @@ public static class ShopApplication
         {
             var model=builder.Configuration["Drafts:ModelId"]??throw new InvalidOperationException("Drafts__ModelId required");
             builder.Services.AddSingleton<IAmazonBedrockRuntime>(_=>new AmazonBedrockRuntimeClient(new AmazonBedrockRuntimeConfig{MaxErrorRetry=1}));
-            builder.Services.AddSingleton<IDescriptionDrafts>(sp=>new BedrockDrafts(sp.GetRequiredService<IAmazonBedrockRuntime>(),model));
+            builder.Services.AddSingleton<IDescriptionDrafts>(sp=>new BoundedDrafts(new BedrockDrafts(sp.GetRequiredService<IAmazonBedrockRuntime>(),model),2));
         }
         else if(draftMode=="Disabled")builder.Services.AddSingleton<IDescriptionDrafts,DisabledDrafts>();
         else throw new InvalidOperationException("Unknown draft mode");
@@ -67,6 +67,16 @@ public static class ShopApplication
         var app=builder.Build();
         app.Use(async(context,next)=>
         {
+            Activity? created=null;
+            if(Activity.Current is null)
+            {
+                created=new Activity("Shop.Http").SetIdFormat(ActivityIdFormat.W3C);
+                if(ActivityContext.TryParse(context.Request.Headers["traceparent"].ToString(),context.Request.Headers["tracestate"].ToString(),out var parent))
+                    created.SetParentId(parent.TraceId,parent.SpanId,parent.TraceFlags);
+                created.Start();
+            }
+            using var correlation=created;
+            context.Response.Headers["X-Trace-Id"]=Activity.Current?.TraceId.ToString()??context.TraceIdentifier;
             var watch=Stopwatch.StartNew();
             try { await next(); }
             catch(BusinessFault error){ context.Response.StatusCode=error.Status; await context.Response.WriteAsJsonAsync(new{error=error.Code,traceId=Activity.Current?.TraceId.ToString()??context.TraceIdentifier}); }
@@ -75,13 +85,13 @@ public static class ShopApplication
             {context.Response.StatusCode=503; await context.Response.WriteAsJsonAsync(new{error="dependency_unavailable"});}
             catch(Amazon.Runtime.AmazonServiceException error){app.Logger.LogWarning("AWS dependency failed {Type}",error.GetType().Name);context.Response.StatusCode=503;await context.Response.WriteAsJsonAsync(new{error="ai_dependency_unavailable"});}
             catch(Exception error){app.Logger.LogError(error,"Request failed {TraceId}",Activity.Current?.TraceId);context.Response.StatusCode=500;await context.Response.WriteAsJsonAsync(new{error="internal_error"});}
-            finally {app.Logger.LogInformation("HTTP {Method} {Path} {Status} {ElapsedMs} {TraceId}",context.Request.Method,context.Request.Path.Value,context.Response.StatusCode,watch.ElapsedMilliseconds,Activity.Current?.TraceId.ToString());}
+            finally {app.Logger.LogInformation("HTTP {Method} {Path} {Status} {ElapsedMs} {TraceId}",context.Request.Method,context.Request.Path.Value,context.Response.StatusCode,watch.ElapsedMilliseconds,Activity.Current?.TraceId.ToString()??context.TraceIdentifier);}
         });
         app.UseAuthentication(); app.UseAuthorization();
         app.MapGet("/health/live",()=>Results.Ok(new{status="alive",service=kind.ToString()}));
         if(kind is ServiceKind.Legacy or ServiceKind.Catalog)
         {
-            object BrowserConfig()=>new{demoAuth=builder.Configuration.GetValue<bool>("DemoAuth"),apiBase="",authDomain=builder.Configuration["Auth:Domain"]??"",clientId=builder.Configuration["Auth:ClientId"]??""};
+            object BrowserConfig()=>new{demoAuth=builder.Configuration.GetValue<bool>("DemoAuth"),draftsEnabled=draftMode!="Disabled",apiBase="",authDomain=builder.Configuration["Auth:Domain"]??"",clientId=builder.Configuration["Auth:ClientId"]??""};
             app.MapGet("/config.json",BrowserConfig);
             app.MapGet("/staff/config.json",BrowserConfig);
         }
@@ -111,7 +121,12 @@ public static class ShopApplication
                 var key=context.Request.Headers["Idempotency-Key"].ToString();
                 if(!Guid.TryParse(key,out _))throw new BusinessFault("invalid_idempotency_key");
                 var existing=await store.Find(subject,key,ct);
-                if(existing is not null)return Results.Ok(Rules.Repeat(existing,input));
+                if(existing is not null)
+                {
+                    var repeated=Rules.Repeat(existing,input);
+                    app.Logger.LogInformation("Order result {OrderId} {Outcome} {Version} {TraceId}",repeated.Id,"KnownOperation",repeated.Version,Activity.Current?.TraceId.ToString()??context.TraceIdentifier);
+                    return Results.Ok(repeated);
+                }
                 Product? product;
                 if(kind==ServiceKind.Legacy && !remoteCatalog)product=await store.Product(input.Sku,ct);
                 else
@@ -123,6 +138,7 @@ public static class ShopApplication
                 }
                 if(product is null)throw new BusinessFault("product_not_found",404);
                 var saved=await store.Insert(Rules.Create(subject,key,input,product),input,ct);
+                app.Logger.LogInformation("Order result {OrderId} {Outcome} {Version} {TraceId}",saved.Id,"RecordedOrConcurrent",saved.Version,Activity.Current?.TraceId.ToString()??context.TraceIdentifier);
                 return Results.Ok(saved);
             }).RequireAuthorization();
             app.MapGet("/api/orders",async(HttpContext context,IStore store,CancellationToken ct)=>Results.Ok(await store.Orders(ShopAuthentication.Staff(context.User)?null:ShopAuthentication.Subject(context.User),ct))).RequireAuthorization();
@@ -131,7 +147,12 @@ public static class ShopApplication
                 var order=await store.Order(id,ct);
                 return order is null || (!ShopAuthentication.Staff(context.User)&&order.Owner!=ShopAuthentication.Subject(context.User)) ? Results.NotFound() : Results.Ok(order);
             }).RequireAuthorization();
-            app.MapPatch("/api/orders/{id:guid}",async(Guid id,StatusChange change,HttpContext context,IStore store,CancellationToken ct)=>Results.Ok(await store.Change(id,change,ShopAuthentication.Subject(context.User),ShopAuthentication.Staff(context.User),ct))).RequireAuthorization();
+            app.MapPatch("/api/orders/{id:guid}",async(Guid id,StatusChange change,HttpContext context,IStore store,CancellationToken ct)=>
+            {
+                var updated=await store.Change(id,change,ShopAuthentication.Subject(context.User),ShopAuthentication.Staff(context.User),ct);
+                app.Logger.LogInformation("Order transition {OrderId} {OrderStatus} {Version} {TraceId}",updated.Id,updated.Status,updated.Version,Activity.Current?.TraceId.ToString()??context.TraceIdentifier);
+                return Results.Ok(updated);
+            }).RequireAuthorization();
         }
         return app;
     }

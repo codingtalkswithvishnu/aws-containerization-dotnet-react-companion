@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Shop.Core;
 using Shop.Hosting;
@@ -87,8 +88,9 @@ public sealed class BehaviorTests
         client.DefaultRequestHeaders.Add("X-Demo-User","alice");
         Assert.Equal(HttpStatusCode.Forbidden,(await client.PutAsJsonAsync("/api/products/NOTEBOOK-01",Notebook)).StatusCode);
         client.DefaultRequestHeaders.Add("Idempotency-Key",Guid.NewGuid().ToString());
-        var first=await client.PostAsJsonAsync("/api/orders",new PlaceOrder("NOTEBOOK-01",2));
+        var first=await client.PostAsJsonAsync("/api/orders",new{sku="NOTEBOOK-01",quantity=2,owner="bob"});
         first.EnsureSuccessStatusCode();var order=await first.Content.ReadFromJsonAsync<Purchase>();Assert.NotNull(order);
+        Assert.Equal("alice",order.Owner); // A body field cannot replace the authenticated subject.
         var repeated=await (await client.PostAsJsonAsync("/api/orders",new PlaceOrder("NOTEBOOK-01",2))).Content.ReadFromJsonAsync<Purchase>();Assert.Equal(order.Id,repeated!.Id);
         client.DefaultRequestHeaders.Remove("X-Demo-User");client.DefaultRequestHeaders.Add("X-Demo-User","bob");
         Assert.Equal(HttpStatusCode.NotFound,(await client.GetAsync($"/api/orders/{order.Id}")).StatusCode);
@@ -112,10 +114,16 @@ public sealed class BehaviorTests
             b.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{{"DemoAuth","true"},{"MemoryStore","true"},{"Drafts:Mode","Local"}});
             b.WebHost.UseUrls("http://127.0.0.1:0");
         }
-        await using var catalog=ShopApplication.Build([],ServiceKind.Catalog,Local);await catalog.StartAsync();
+        string? observedTrace=null;
+        await using var catalog=ShopApplication.Build([],ServiceKind.Catalog,Local);
+        catalog.Use(async(context,next)=>{observedTrace=context.Request.Headers["traceparent"].ToString();await next();});
+        await catalog.StartAsync();
         await using var orders=ShopApplication.Build([],ServiceKind.Orders,b=>{Local(b);b.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{{"CatalogUrl",catalog.Urls.Single()+"/"}});});await orders.StartAsync();
         using var client=new HttpClient{BaseAddress=new Uri(orders.Urls.Single())};client.DefaultRequestHeaders.Add("X-Demo-User","alice");client.DefaultRequestHeaders.Add("Idempotency-Key",Guid.NewGuid().ToString());
+        client.DefaultRequestHeaders.Add("traceparent","00-11111111111111111111111111111111-2222222222222222-01");
         var first=await client.PostAsJsonAsync("/api/orders",new PlaceOrder("NOTEBOOK-01",2));first.EnsureSuccessStatusCode();var original=(await first.Content.ReadFromJsonAsync<Purchase>())!;
+        Assert.Equal("11111111111111111111111111111111",first.Headers.GetValues("X-Trace-Id").Single());
+        Assert.Contains("11111111111111111111111111111111",observedTrace);
         await catalog.StopAsync();
         var retry=await client.PostAsJsonAsync("/api/orders",new PlaceOrder("NOTEBOOK-01",2));retry.EnsureSuccessStatusCode();var repeated=(await retry.Content.ReadFromJsonAsync<Purchase>())!;
         Assert.Equal(original.Id,repeated.Id);Assert.Equal(500,repeated.TotalCents);
@@ -155,5 +163,19 @@ public sealed class BehaviorTests
         client.DefaultRequestHeaders.Authorization=new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer",new JwtSecurityTokenHandler().WriteToken(jwt));
         Assert.Equal(allowed?HttpStatusCode.OK:HttpStatusCode.Unauthorized,(await client.GetAsync("/api/orders")).StatusCode);
         await app.StopAsync();
+    }
+    private sealed class DraftFunction(Func<CancellationToken,Task<string>> run) : IDescriptionDrafts
+    {
+        public Task<string> Draft(Product product,CancellationToken ct)=>run(ct);
+    }
+    [Fact]
+    public async Task Optional_draft_bulkhead_refuses_excess_work_and_releases_after_failure()
+    {
+        var pending=new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);var calls=0;
+        using var bounded=new BoundedDrafts(new DraftFunction(_=>Interlocked.Increment(ref calls)==1?pending.Task:Task.FromResult("recovered")),1);
+        var first=bounded.Draft(Notebook,default);
+        var refused=await Assert.ThrowsAsync<BusinessFault>(()=>bounded.Draft(Notebook,default));Assert.Equal(503,refused.Status);Assert.Equal(1,calls);
+        pending.SetException(new HttpRequestException("controlled failure"));await Assert.ThrowsAsync<HttpRequestException>(()=>first);
+        Assert.Equal("recovered",await bounded.Draft(Notebook,default));
     }
 }

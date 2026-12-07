@@ -13,6 +13,8 @@ def render(config,allow_example=False):
         if not config['authority'].startswith('https://') or not config['authDomain'].startswith('https://'):raise ValueError('HTTPS identity endpoints required')
     def meta(name):return {'name':name,'namespace':namespace}
     docs=[]
+    autoscaled=config.get('autoscaledServices',[])
+    if not isinstance(autoscaled,list) or any(name not in ['catalog','orders','customer','staff'] for name in autoscaled):raise ValueError('autoscaledServices must name known application services')
     for name in ['catalog','orders','customer','staff']:
         docs.append({'apiVersion':'v1','kind':'ServiceAccount','metadata':meta(name),'automountServiceAccountToken':False})
         environment=[]
@@ -29,6 +31,7 @@ def render(config,allow_example=False):
         if environment:container['env']=environment
         pod={'serviceAccountName':name,'automountServiceAccountToken':False,'terminationGracePeriodSeconds':45,'securityContext':{'seccompProfile':{'type':'RuntimeDefault'}},'topologySpreadConstraints':[{'maxSkew':1,'topologyKey':'topology.kubernetes.io/zone','whenUnsatisfiable':'ScheduleAnyway','labelSelector':{'matchLabels':{'app':name}}}],'containers':[container],'volumes':[{'name':'temporary','emptyDir':{'sizeLimit':'128Mi'}}]}
         docs.append({'apiVersion':'apps/v1','kind':'Deployment','metadata':meta(name),'spec':{'replicas':2,'revisionHistoryLimit':3,'progressDeadlineSeconds':300,'strategy':{'type':'RollingUpdate','rollingUpdate':{'maxSurge':1,'maxUnavailable':0}},'selector':{'matchLabels':{'app':name}},'template':{'metadata':{'labels':{'app':name}},'spec':pod}}})
+        if name in autoscaled:docs[-1]['spec'].pop('replicas')
         docs.append({'apiVersion':'v1','kind':'Service','metadata':meta(name),'spec':{'selector':{'app':name},'ports':[{'port':8080,'targetPort':'http','name':'http'}]}})
         docs.append({'apiVersion':'policy/v1','kind':'PodDisruptionBudget','metadata':meta(name),'spec':{'maxUnavailable':1,'selector':{'matchLabels':{'app':name}}}})
     paths=[('/api/products','catalog'),('/api/orders','orders'),('/config.json','catalog'),('/staff/config.json','catalog'),('/staff','staff'),('/','customer')]

@@ -179,4 +179,32 @@ save('eks-ai-access.optional.json',template('Optional Catalog model access; conf
 p={'CatalogTaskRoleName':parameter(),'PermittedModelArns':parameter('CommaDelimitedList',Description='The approved model/profile and routed model ARNs')}
 r={'ModelAccess':resource('AWS::IAM::Policy',PolicyName='approved-description-draft-models',Roles=[ref('CatalogTaskRoleName')],PolicyDocument={'Version':'2012-10-17','Statement':[allow(['bedrock:InvokeModel'],ref('PermittedModelArns'))]})}
 save('ecs-ai-access.optional.json',template('Optional model permission for the existing Catalog task role. Update draft mode/model through the ECS stack separately.',p,r,{}))
+
+# Optional operating evidence for a log group whose actual events have the documented JSON shape.
+p={'ApplicationLogGroupName':parameter(),'NotificationTopicArn':parameter(Description='An approved SNS topic with a verified operating owner/subscription')}
+namespace=sub('EverydayShop/${AWS::StackName}')
+r={'HttpErrors':resource('AWS::Logs::MetricFilter',LogGroupName=ref('ApplicationLogGroupName'),FilterPattern='{ $.State.Status >= 500 }',MetricTransformations=[{'MetricNamespace':namespace,'MetricName':'HttpServerFailures','MetricValue':'1','DefaultValue':0,'Unit':'Count'}]),
+   'LogDelivery':resource('AWS::Logs::MetricFilter',LogGroupName=ref('ApplicationLogGroupName'),FilterPattern='',MetricTransformations=[{'MetricNamespace':namespace,'MetricName':'LogRecords','MetricValue':'1','DefaultValue':0,'Unit':'Count'}]),
+   'HttpErrorAlarm':resource('AWS::CloudWatch::Alarm',AlarmName=sub('${AWS::StackName}-http-errors'),AlarmDescription='Repeated HTTP server failures; inspect the actual operation and dependency boundary',Namespace=namespace,MetricName='HttpServerFailures',Statistic='Sum',Period=60,EvaluationPeriods=3,DatapointsToAlarm=2,Threshold=5,ComparisonOperator='GreaterThanOrEqualToThreshold',TreatMissingData='missing',AlarmActions=[ref('NotificationTopicArn')]),
+   'MissingLogsAlarm':resource('AWS::CloudWatch::Alarm',AlarmName=sub('${AWS::StackName}-missing-logs'),AlarmDescription='Expected health/request logs absent; investigate application and telemetry delivery, not only traffic',Namespace=namespace,MetricName='LogRecords',Statistic='Sum',Period=60,EvaluationPeriods=3,Threshold=1,ComparisonOperator='LessThanThreshold',TreatMissingData='breaching',AlarmActions=[ref('NotificationTopicArn')]),
+   'Dashboard':resource('AWS::CloudWatch::Dashboard',DashboardBody=sub(json.dumps({'widgets':[{'type':'metric','x':0,'y':0,'width':12,'height':6,'properties':{'title':'HTTP server failures','region':'${AWS::Region}','stat':'Sum','period':60,'metrics':[['EverydayShop/${AWS::StackName}','HttpServerFailures']]}},{'type':'metric','x':12,'y':0,'width':12,'height':6,'properties':{'title':'Log delivery (expected heartbeat)','region':'${AWS::Region}','stat':'Sum','period':60,'metrics':[['EverydayShop/${AWS::StackName}','LogRecords']]}}]})))}
+save('application-observability.optional.json',template('Metric filters, dashboard and owned alarm actions for one existing JSON application log group. Thresholds are examples, not validated production objectives.',p,r,{'DashboardName':output(ref('Dashboard')),'HttpAlarmName':output(ref('HttpErrorAlarm')),'MissingTelemetryAlarmName':output(ref('MissingLogsAlarm'))}))
+
+p={'ClusterName':parameter(),'AddonVersion':parameter(Description='Select a currently compatible amazon-cloudwatch-observability add-on version')}
+r={'AgentRole':resource('AWS::IAM::Role',AssumeRolePolicyDocument={'Version':'2012-10-17','Statement':[{'Effect':'Allow','Principal':{'Service':'pods.eks.amazonaws.com'},'Action':['sts:AssumeRole','sts:TagSession']}]},ManagedPolicyArns=[sub('arn:${AWS::Partition}:iam::aws:policy/CloudWatchAgentServerPolicy')])}
+log_ids=[]
+for name in ['application','dataplane','host','performance']:
+    key=name.title()+'Logs';log_ids.append(key)
+    r[key]=resource('AWS::Logs::LogGroup',LogGroupName=sub('/aws/containerinsights/${ClusterName}/'+name),RetentionInDays=14)
+r['Observability']=resource('AWS::EKS::Addon',ClusterName=ref('ClusterName'),AddonName='amazon-cloudwatch-observability',AddonVersion=ref('AddonVersion'),PodIdentityAssociations=[{'ServiceAccount':'cloudwatch-agent','RoleArn':attr('AgentRole','Arn')}])
+r['Observability']['DependsOn']=log_ids
+save('eks-observability.optional.json',template('Optional CloudWatch agent/Fluent Bit add-on for the managed-node EKS route. Pod Identity agent is a prerequisite. Verify actual logs/metrics and version-specific instrumentation separately.',p,r,{'AgentRoleArn':output(attr('AgentRole','Arn')),'ApplicationLogGroupName':output(ref('ApplicationLogs'))}))
+
+p={'SourceAlarmStackName':parameter(Description='Exact application-observability stack name whose ASCII alarm names may publish')}
+source_condition={'StringEquals':{'aws:SourceAccount':ref('AWS::AccountId')},'ArnLike':{'aws:SourceArn':sub('arn:${AWS::Partition}:cloudwatch:${AWS::Region}:${AWS::AccountId}:alarm:${SourceAlarmStackName}-*')}}
+r={'Key':resource('AWS::KMS::Key',Description='Owned alarm-notification key',EnableKeyRotation=True,KeyPolicy={'Version':'2012-10-17','Statement':[{'Sid':'AccountAdministration','Effect':'Allow','Principal':{'AWS':sub('arn:${AWS::Partition}:iam::${AWS::AccountId}:root')},'Action':'kms:*','Resource':'*'},{'Sid':'ScopedCloudWatchPublisher','Effect':'Allow','Principal':{'Service':'cloudwatch.amazonaws.com'},'Action':['kms:Decrypt','kms:GenerateDataKey*'],'Resource':'*','Condition':source_condition}]}),
+   'Topic':resource('AWS::SNS::Topic',KmsMasterKeyId=ref('Key')),
+   'TopicPolicy':resource('AWS::SNS::TopicPolicy',Topics=[ref('Topic')],PolicyDocument={'Version':'2012-10-17','Statement':[{'Sid':'ScopedAlarmPublication','Effect':'Allow','Principal':{'Service':'cloudwatch.amazonaws.com'},'Action':'sns:Publish','Resource':ref('Topic'),'Condition':source_condition}]})}
+r['Key']['DeletionPolicy']='Retain';r['Key']['UpdateReplacePolicy']='Retain'
+save('alarm-notifications.optional.json',template('Encrypted SNS destination with scoped CloudWatch topic/key access. No subscription or message delivery is created; an approved owner must configure and verify the endpoint.',p,r,{'TopicArn':output(ref('Topic')),'KeyArn':output(attr('Key','Arn'))}))
 print(f'Generated {len(list(ROOT.glob("*.json")))} templates')

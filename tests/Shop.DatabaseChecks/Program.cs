@@ -13,6 +13,7 @@ await using(var admin=NpgsqlDataSource.Create(bootstrap.ConnectionString))
 }
 await using var source=NpgsqlDataSource.Create(value);
 await using(var schema=source.CreateCommand(await File.ReadAllTextAsync("scripts/schema.sql")))await schema.ExecuteNonQueryAsync();
+await using(var seed=source.CreateCommand(await File.ReadAllTextAsync("scripts/seed-target.sql")))await seed.ExecuteNonQueryAsync();
 var checks=0;
 void Check(bool condition,string name){if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);checks++;}
 var catalog=new PostgresStore(source,ServiceKind.Catalog);var orders=new PostgresStore(source,ServiceKind.Orders);
@@ -52,4 +53,65 @@ finally
 {
     await using var cleanup=source.CreateCommand($"DROP OWNED BY {catalogRole}; DROP OWNED BY {ordersRole}; DROP ROLE {catalogRole}; DROP ROLE {ordersRole};");await cleanup.ExecuteNonQueryAsync();
 }
-Console.WriteLine($"Database checks passed: {checks}. Native PostgreSQL, not a container or AWS deployment.");
+// An optional local outbox/inbox lab, deliberately separate from the shop tables.
+await using(var reset=source.CreateCommand("DROP SCHEMA IF EXISTS lab_outbox CASCADE"))await reset.ExecuteNonQueryAsync();
+async Task Lab(string name)
+{
+    await using var command=source.CreateCommand(await File.ReadAllTextAsync("learning/outbox/"+name));await command.ExecuteNonQueryAsync();
+}
+async Task<long> Count(string sql){await using var command=source.CreateCommand(sql);return (long)(await command.ExecuteScalarAsync())!;}
+await Lab("01-prepare.sql");await Lab("02-commit.sql");
+try{await Lab("03-fail-before-commit.sql");throw new Exception("Expected controlled transaction failure");}
+catch(PostgresException error)when(error.SqlState=="P0001"){}
+Check(await Count("SELECT count(*) FROM lab_outbox.operations WHERE operation_id='10000000-0000-0000-0000-000000000002'")==0,"failed state/outbox transaction leaves no partial operation");
+Check(await Count("SELECT count(*) FROM lab_outbox.operations")==1 && await Count("SELECT count(*) FROM lab_outbox.outbox")==1,"successful state and outbox obligation commit together");
+await Lab("04-relay-fixture.sql");await Lab("04-relay-fixture.sql");
+Check(await Count("SELECT count(*) FROM lab_outbox.deliveries")==2 && await Count("SELECT count(DISTINCT event_id) FROM lab_outbox.deliveries")==1,"two controlled deliveries retain one business event identity");
+await Task.WhenAll(Lab("05-consume.sql"),Lab("05-consume.sql"));await Lab("05-consume.sql");
+Check(await Count("SELECT count(*) FROM lab_outbox.effects")==1,"concurrent and repeated inbox consumers commit one local effect");
+try
+{
+    await using var invalid=source.CreateCommand("INSERT INTO lab_outbox.outbox VALUES('20000000-0000-0000-0000-000000000099','10000000-0000-0000-0000-000000000001','{}')");await invalid.ExecuteNonQueryAsync();throw new Exception("Invalid envelope accepted");
+}
+catch(PostgresException error)when(error.SqlState==PostgresErrorCodes.CheckViolation){Check(true,"publication contract refuses missing event type");}
+
+// Exercise the real bounded migration tool in a fresh database owned by this check.
+var migrationName="shop_test_migration_"+Guid.NewGuid().ToString("N");
+await using(var admin=NpgsqlDataSource.Create(bootstrap.ConnectionString))
+{
+    await using(var create=admin.CreateCommand($"CREATE DATABASE {migrationName}"))await create.ExecuteNonQueryAsync();
+    try
+    {
+        var migrationConnection=new NpgsqlConnectionStringBuilder(value){Database=migrationName}.ConnectionString;
+        async Task<int> Tool(string mode,bool writersStopped)
+        {
+            var start=new System.Diagnostics.ProcessStartInfo("dotnet"){RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false};
+            foreach(var argument in new[]{"run","--project","src/Shop.DataTool","--",mode})start.ArgumentList.Add(argument);
+            start.Environment["SHOP_ADMIN_CONNECTION"]=migrationConnection;
+            foreach(var name in new[]{"CATALOG_DB_PASSWORD","ORDERS_DB_PASSWORD","LEGACY_DB_PASSWORD"})start.Environment[name]="synthetic-migration-"+Guid.NewGuid().ToString("N");
+            start.Environment["SHOP_WRITERS_STOPPED"]=writersStopped?"true":"false";
+            using var process=System.Diagnostics.Process.Start(start)!;
+            var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();
+            await process.WaitForExitAsync();await Task.WhenAll(stdout,stderr);
+            if(mode=="initialize" && process.ExitCode!=0)throw new Exception("Migration initialization failed: "+await stderr);
+            return process.ExitCode;
+        }
+        Check(await Tool("initialize",false)==0,"migration initialization creates empty target schemas and scoped logins");
+        await using var migrated=NpgsqlDataSource.Create(migrationConnection);
+        var oldStore=new PostgresStore(migrated,ServiceKind.Legacy);var newStore=new PostgresStore(migrated,ServiceKind.Orders);
+        var item=(await oldStore.Product("NOTEBOOK-01",default))!;var intent=new PlaceOrder(item.Sku,2);
+        var original=await oldStore.Insert(Rules.Create("migration-customer",Guid.NewGuid().ToString(),intent,item),intent,default);
+        Check(await Tool("copy-orders",false)!=0,"writer-freeze acknowledgement is required before copying");
+        Check(await Tool("copy-catalog",true)==0 && await Tool("copy-orders",true)==0,"bounded catalog and order copies reconcile successfully");
+        var copy=(await newStore.Order(original.Id,default))!;
+        Check(copy.Owner==original.Owner && copy.RequestKey==original.RequestKey && copy.TotalCents==original.TotalCents && copy.CreatedAt==original.CreatedAt,"migration preserves identity, duplicate protection, price and acceptance timestamp");
+        await using(var conflict=migrated.CreateCommand("UPDATE catalog.products SET price_cents=999 WHERE sku='NOTEBOOK-01'"))await conflict.ExecuteNonQueryAsync();
+        Check(await Tool("copy-catalog",true)!=0,"a conflicting nonempty target is refused rather than overwritten");
+    }
+    finally
+    {
+        NpgsqlConnection.ClearAllPools();
+        await using var drop=admin.CreateCommand($"DROP DATABASE {migrationName} WITH (FORCE)");await drop.ExecuteNonQueryAsync();
+    }
+}
+Console.WriteLine($"Database checks passed: {checks}. PostgreSQL transactions and controlled migration/transport fixtures, not live AWS integration.");

@@ -1,0 +1,120 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Optional CloudWatch agent/Fluent Bit add-on for the managed-node EKS route. Pod Identity agent is a prerequisite. Verify actual logs/metrics and version-specific instrumentation separately.",
+  "Parameters": {
+    "ClusterName": {
+      "Type": "String"
+    },
+    "AddonVersion": {
+      "Type": "String",
+      "Description": "Select a currently compatible amazon-cloudwatch-observability add-on version"
+    }
+  },
+  "Resources": {
+    "AgentRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "pods.eks.amazonaws.com"
+              },
+              "Action": [
+                "sts:AssumeRole",
+                "sts:TagSession"
+              ]
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/CloudWatchAgentServerPolicy"
+          }
+        ]
+      }
+    },
+    "ApplicationLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/containerinsights/${ClusterName}/application"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "DataplaneLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/containerinsights/${ClusterName}/dataplane"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "HostLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/containerinsights/${ClusterName}/host"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "PerformanceLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/aws/containerinsights/${ClusterName}/performance"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "Observability": {
+      "Type": "AWS::EKS::Addon",
+      "Properties": {
+        "ClusterName": {
+          "Ref": "ClusterName"
+        },
+        "AddonName": "amazon-cloudwatch-observability",
+        "AddonVersion": {
+          "Ref": "AddonVersion"
+        },
+        "PodIdentityAssociations": [
+          {
+            "ServiceAccount": "cloudwatch-agent",
+            "RoleArn": {
+              "Fn::GetAtt": [
+                "AgentRole",
+                "Arn"
+              ]
+            }
+          }
+        ]
+      },
+      "DependsOn": [
+        "ApplicationLogs",
+        "DataplaneLogs",
+        "HostLogs",
+        "PerformanceLogs"
+      ]
+    }
+  },
+  "Outputs": {
+    "AgentRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "AgentRole",
+          "Arn"
+        ]
+      }
+    },
+    "ApplicationLogGroupName": {
+      "Value": {
+        "Ref": "ApplicationLogs"
+      }
+    }
+  }
+}

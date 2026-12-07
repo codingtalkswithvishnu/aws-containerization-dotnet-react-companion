@@ -1,0 +1,20 @@
+import {test,expect} from '@playwright/test';
+import{randomUUID}from'node:crypto';
+test('a customer order is owned, accepted and dispatched; AI remains reviewed',async({browser})=>{
+ const customer=await browser.newPage();await customer.goto('http://127.0.0.1:3001/');
+ await customer.getByRole('heading',{name:'Useful things, simply ordered'}).waitFor();
+ const user='browser-'+randomUUID();await customer.getByLabel('Synthetic user').fill(user);
+ await customer.getByText('No orders to display.',{exact:true}).waitFor();
+ await customer.getByLabel('Quantity').fill('2');await customer.getByRole('button',{name:'Place order',exact:true}).click();
+ await expect(customer.getByRole('status')).toContainText('submitted. Total');
+ const message=await customer.getByRole('status').textContent();const match=message.match(/Order ([a-f0-9-]{36}) submitted/);expect(match).not.toBeNull();const id=match[1];
+ const staff=await browser.newPage();await staff.goto('http://127.0.0.1:3002/staff/');
+ const card=staff.locator('article').filter({hasText:id});await card.getByRole('button',{name:'Accept',exact:true}).click();
+ await card.getByRole('button',{name:'Mark dispatched',exact:true}).click();await expect(card).toContainText('Dispatched · version 3');
+ await staff.getByRole('button',{name:'Draft a description',exact:true}).first().click();await staff.getByRole('heading',{name:'Review the suggested description'}).waitFor();
+ await staff.getByRole('button',{name:'Discard',exact:true}).click();
+ await customer.getByRole('button',{name:'Refresh',exact:true}).click();await expect(customer.locator('article').filter({hasText:id})).toContainText('Dispatched · version 3');
+ await customer.getByLabel('Synthetic user').fill('other-'+randomUUID());await expect(customer.getByText('No orders to display.',{exact:true})).toBeVisible();
+ await customer.setViewportSize({width:360,height:900});const sizes=await customer.evaluate(()=>({viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));expect(sizes.scroll).toBeLessThanOrEqual(sizes.viewport);
+ await customer.close();await staff.close();
+});

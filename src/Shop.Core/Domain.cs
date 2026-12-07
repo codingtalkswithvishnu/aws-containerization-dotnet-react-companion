@@ -7,7 +7,8 @@ public sealed record Product(string Sku, string Name, int PriceCents, bool Avail
 public sealed record PlaceOrder(string Sku, int Quantity);
 public sealed record StatusChange(string Status, int ExpectedVersion);
 public sealed record Purchase(Guid Id, string Owner, string RequestKey, string Fingerprint,
-    string Sku, string ProductName, int UnitPriceCents, int Quantity, string Status, int Version)
+    string Sku, string ProductName, int UnitPriceCents, int Quantity, string Status, int Version,
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
 {
     public int TotalCents => checked(UnitPriceCents * Quantity);
 }
@@ -27,7 +28,7 @@ public static class Rules
     {
         if (string.IsNullOrWhiteSpace(product.Sku) || product.Sku.Length > 40 ||
             string.IsNullOrWhiteSpace(product.Name) || product.Name.Length > 120 ||
-            product.PriceCents is < 1 or > 1000000 || product.Description.Length > 4000)
+            product.PriceCents is < 1 or > 1000000 || product.Description is null || product.Description.Length > 4000)
             throw new BusinessFault("invalid_product");
     }
     public static string Fingerprint(PlaceOrder input)
@@ -40,8 +41,9 @@ public static class Rules
         Validate(input); Validate(product);
         if (string.IsNullOrWhiteSpace(owner) || !Guid.TryParse(key, out _)) throw new BusinessFault("invalid_identity_or_key");
         if (!product.Available || input.Sku != product.Sku) throw new BusinessFault("product_unavailable", 409);
+        var now=DateTimeOffset.UtcNow;
         return new(Guid.NewGuid(), owner, key, Fingerprint(input), product.Sku, product.Name,
-            product.PriceCents, input.Quantity, "Submitted", 1);
+            product.PriceCents, input.Quantity, "Submitted", 1, now, now);
     }
     public static Purchase Repeat(Purchase existing, PlaceOrder input)
     {
@@ -61,7 +63,7 @@ public static class Rules
             _ => false
         };
         if (!allowed) throw new BusinessFault("invalid_transition", 409);
-        return order with { Status = change.Status, Version = checked(order.Version + 1) };
+        return order with { Status = change.Status, Version = checked(order.Version + 1), UpdatedAt = DateTimeOffset.UtcNow };
     }
 }
 public interface IStore

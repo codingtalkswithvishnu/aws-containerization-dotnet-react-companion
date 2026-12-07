@@ -1,4 +1,6 @@
 # Requires a functioning resource-metrics API; not enabled by the baseline renderer.
+# Set autoscaledServices: [catalog] in the release JSON to omit replicas for Catalog.
+# Remove a previous declarative replicas owner deliberately before handing control to HPA.
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
