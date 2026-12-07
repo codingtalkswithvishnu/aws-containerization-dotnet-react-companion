@@ -326,6 +326,7 @@
               }
             },
             "ReadonlyRootFilesystem": true,
+            "StopTimeout": 45,
             "LinuxParameters": {
               "Capabilities": {
                 "Drop": [
@@ -709,6 +710,7 @@
               }
             },
             "ReadonlyRootFilesystem": true,
+            "StopTimeout": 45,
             "LinuxParameters": {
               "Capabilities": {
                 "Drop": [
@@ -1057,6 +1059,7 @@
               }
             },
             "ReadonlyRootFilesystem": true,
+            "StopTimeout": 45,
             "LinuxParameters": {
               "Capabilities": {
                 "Drop": [
@@ -1328,6 +1331,7 @@
               }
             },
             "ReadonlyRootFilesystem": true,
+            "StopTimeout": 45,
             "LinuxParameters": {
               "Capabilities": {
                 "Drop": [

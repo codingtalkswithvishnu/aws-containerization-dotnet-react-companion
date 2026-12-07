@@ -12,6 +12,9 @@ COPY --from=build /out .
 COPY certs/rds.pem /app/certs/rds.pem
 ENV ASPNETCORE_HTTP_PORTS=8080
 ENV SHOP_ASSEMBLY=${PROJECT}.dll
+RUN chmod 1777 /tmp
+# ECS copies this image path's permissions into its matching task volume.
+VOLUME ["/tmp"]
 USER $APP_UID
 EXPOSE 8080
 # exec makes dotnet the signal-receiving process after this tiny launch shell.

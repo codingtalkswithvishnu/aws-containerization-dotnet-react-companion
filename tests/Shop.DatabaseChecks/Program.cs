@@ -27,6 +27,12 @@ catch(BusinessFault error){Check(error.Status==409,"same key with changed conten
 var order=attempts[0];
 await catalog.PutProduct(product with{PriceCents=product.PriceCents+100},default);
 Check((await orders.Order(order.Id,default))!.UnitPriceCents==product.PriceCents,"catalog edits cannot change an accepted price snapshot");
+await catalog.PutProduct(product with{PriceCents=900,Available=true},default);
+await Task.WhenAll(catalog.ChangeProduct(product.Sku,new("Reviewed SQL wording",null),default),catalog.ChangeProduct(product.Sku,new(null,false),default));
+var edited=(await catalog.Product(product.Sku,default))!;
+Check(edited.PriceCents==900 && !edited.Available && edited.Description=="Reviewed SQL wording","concurrent partial product edits preserve price and each other's independent fields");
+try{await catalog.ChangeProduct("missing-"+Guid.NewGuid(),new("text",null),default);throw new Exception("Missing product patched");}
+catch(BusinessFault error){Check(error.Status==404,"partial SQL update refuses a missing product");}
 await catalog.PutProduct(product,default);
 async Task<bool> TryChange(string status){try{await orders.Change(order.Id,new(status,1),owner,true,default);return true;}catch(BusinessFault error)when(error.Status==409){return false;}}
 var changed=await Task.WhenAll(TryChange("Accepted"),TryChange("Cancelled"));

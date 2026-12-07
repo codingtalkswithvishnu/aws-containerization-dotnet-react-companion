@@ -16,6 +16,8 @@ services:
       timeout: 3s
       retries: 12
   catalog:
+    read_only: true
+    cap_drop: [ALL]
     build:
       context: .
       args: { PROJECT: Shop.Catalog }
@@ -28,6 +30,8 @@ services:
       database: { condition: service_healthy }
     ports: ['127.0.0.1:5081:8080']
   orders:
+    read_only: true
+    cap_drop: [ALL]
     build:
       context: .
       args: { PROJECT: Shop.Orders }
@@ -40,6 +44,8 @@ services:
       database: { condition: service_healthy }
     ports: ['127.0.0.1:5082:8080']
   customer:
+    read_only: true
+    cap_drop: [ALL]
     build:
       context: ./frontends
       args: { APP: customer, WEB_PATH: . }
@@ -47,6 +53,8 @@ services:
     volumes: ['./frontends/nginx.local.conf:/etc/nginx/conf.d/default.conf:ro']
     depends_on: [catalog, orders]
   staff:
+    read_only: true
+    cap_drop: [ALL]
     build:
       context: ./frontends
       args: { APP: staff, WEB_PATH: staff }

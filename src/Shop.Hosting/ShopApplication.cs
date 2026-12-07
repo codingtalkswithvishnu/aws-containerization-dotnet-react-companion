@@ -107,6 +107,8 @@ public static class ShopApplication
             app.MapGet("/api/products/{sku}",async(string sku,IStore store,CancellationToken ct)=>await store.Product(sku,ct) is {} product ? Results.Ok(product) : Results.NotFound());
             app.MapPut("/api/products/{sku}",async(string sku,Product product,IStore store,CancellationToken ct)=>
             {if(sku!=product.Sku)throw new BusinessFault("sku_mismatch");await store.PutProduct(product,ct);return Results.NoContent();}).RequireAuthorization("staff");
+            app.MapPatch("/api/products/{sku}",async(string sku,ProductChange change,IStore store,CancellationToken ct)=>
+            {await store.ChangeProduct(sku,change,ct);return Results.NoContent();}).RequireAuthorization("staff");
             app.MapPost("/api/products/{sku}/description-draft",async(string sku,IStore store,IDescriptionDrafts drafts,CancellationToken ct)=>
             {
                 var product=await store.Product(sku,ct)??throw new BusinessFault("product_not_found",404);

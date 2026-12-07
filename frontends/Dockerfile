@@ -10,5 +10,7 @@ ARG WEB_PATH=.
 USER root
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /source/dist/${APP} /usr/share/nginx/html/${WEB_PATH}
+RUN chmod 1777 /tmp
+VOLUME ["/tmp"]
 USER 101
 EXPOSE 8080

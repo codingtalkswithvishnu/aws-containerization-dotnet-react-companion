@@ -35,7 +35,7 @@ podman compose -f compose.yaml config
 podman compose -f compose.yaml up --build
 ```
 
-With Docker Desktop/Engine and Compose, use `docker compose` for the same commands. Open Customer at port 8081 and Staff at port 8082 under `/staff/`. The local database password is deliberately synthetic; its shared login is weaker than the separately scoped cloud roles. Named database data persists after ordinary container replacement. Initialization SQL runs only for an empty PostgreSQL data directory; it is not an ongoing migration engine.
+With Docker Desktop/Engine and Compose, use `docker compose` for the same commands. Open Customer at port 8081 and Staff at port 8082 under `/staff/`. The local database password is deliberately synthetic; its shared login is weaker than the separately scoped cloud roles. Application images declare a writable `/tmp` volume for non-root execution, while the application root filesystems are read-only and capabilities are dropped in the Compose check. Named database data persists after ordinary container replacement. Initialization SQL runs only for an empty PostgreSQL data directory; it is not an ongoing migration engine.
 
 Do not add `--volumes` to cleanup until the disposable data is no longer needed. That option changes the retention decision. Inspect the active engine/context and host ports before starting a second local stack.
 

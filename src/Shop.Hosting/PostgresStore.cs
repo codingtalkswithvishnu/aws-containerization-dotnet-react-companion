@@ -35,6 +35,15 @@ public sealed class PostgresStore(NpgsqlDataSource source, ServiceKind kind) : I
         foreach(var value in new object[]{p.Sku,p.Name,p.PriceCents,p.Available,p.Description})cmd.Parameters.Add(new NpgsqlParameter {Value=value});
         await cmd.ExecuteNonQueryAsync(ct);
     }
+    public async Task ChangeProduct(string sku,ProductChange change,CancellationToken ct)
+    {
+        Rules.Validate(change);
+        await using var cmd=source.CreateCommand($"UPDATE {Catalog} SET description=COALESCE($1,description),available=COALESCE($2,available) WHERE sku=$3");
+        cmd.Parameters.Add(new NpgsqlParameter {NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Text,Value=(object?)change.Description??DBNull.Value});
+        cmd.Parameters.Add(new NpgsqlParameter {NpgsqlDbType=NpgsqlTypes.NpgsqlDbType.Boolean,Value=(object?)change.Available??DBNull.Value});
+        cmd.Parameters.Add(new NpgsqlParameter {Value=sku});
+        if(await cmd.ExecuteNonQueryAsync(ct)!=1)throw new BusinessFault("product_not_found",404);
+    }
     public async Task<Purchase?> Find(string owner,string key,CancellationToken ct) => (await Query($"SELECT {Columns} FROM {Purchases} WHERE owner=$1 AND request_key=$2",ct,owner,key)).SingleOrDefault();
     public async Task<Purchase?> Order(Guid id,CancellationToken ct) => (await Query($"SELECT {Columns} FROM {Purchases} WHERE id=$1",ct,id)).SingleOrDefault();
     public Task<IReadOnlyList<Purchase>> Orders(string? owner,CancellationToken ct) => owner is null ? Query($"SELECT {Columns} FROM {Purchases} ORDER BY id LIMIT 100",ct) : Query($"SELECT {Columns} FROM {Purchases} WHERE owner=$1 ORDER BY id LIMIT 100",ct,owner);

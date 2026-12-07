@@ -106,6 +106,28 @@ public sealed class BehaviorTests
         }));
     }
     [Fact]
+    public async Task Reviewed_description_preserves_newer_price_and_availability()
+    {
+        await using var app=ShopApplication.Build([],ServiceKind.Legacy,b=>
+        {
+            b.Environment.EnvironmentName="Development";
+            b.Configuration.AddInMemoryCollection(new Dictionary<string,string?>{{"DemoAuth","true"},{"MemoryStore","true"},{"Drafts:Mode","Local"}});
+            b.WebHost.UseUrls("http://127.0.0.1:0");
+        });
+        await app.StartAsync();using var client=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};
+        client.DefaultRequestHeaders.Add("X-Demo-User","operator");client.DefaultRequestHeaders.Add("X-Demo-Role","staff");
+        (await client.PostAsJsonAsync("/api/products/NOTEBOOK-01/description-draft",new{})).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync("/api/products/NOTEBOOK-01",Notebook with{PriceCents=900,Available=false})).EnsureSuccessStatusCode();
+        (await client.PatchAsJsonAsync("/api/products/NOTEBOOK-01",new{description="Reviewed wording",priceCents=1})).EnsureSuccessStatusCode();
+        var current=(await client.GetFromJsonAsync<Product>("/api/products/NOTEBOOK-01"))!;
+        Assert.Equal(900,current.PriceCents);Assert.False(current.Available);Assert.Equal("Reviewed wording",current.Description);
+        Assert.Equal(HttpStatusCode.BadRequest,(await client.PatchAsJsonAsync("/api/products/NOTEBOOK-01",new{})).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound,(await client.PatchAsJsonAsync("/api/products/UNKNOWN",new{description="text"})).StatusCode);
+        client.DefaultRequestHeaders.Remove("X-Demo-Role");
+        Assert.Equal(HttpStatusCode.Forbidden,(await client.PatchAsJsonAsync("/api/products/NOTEBOOK-01",new{description="text"})).StatusCode);
+        await app.StopAsync();
+    }
+    [Fact]
     public async Task Extracted_orders_use_catalog_and_reconcile_a_retry_after_catalog_stops()
     {
         static void Local(Microsoft.AspNetCore.Builder.WebApplicationBuilder b)

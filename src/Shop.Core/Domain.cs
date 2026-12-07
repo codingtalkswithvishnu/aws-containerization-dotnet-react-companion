@@ -4,6 +4,7 @@ using System.Text;
 namespace Shop.Core;
 
 public sealed record Product(string Sku, string Name, int PriceCents, bool Available, string Description);
+public sealed record ProductChange(string? Description, bool? Available);
 public sealed record PlaceOrder(string Sku, int Quantity);
 public sealed record StatusChange(string Status, int ExpectedVersion);
 public sealed record Purchase(Guid Id, string Owner, string RequestKey, string Fingerprint,
@@ -30,6 +31,11 @@ public static class Rules
             string.IsNullOrWhiteSpace(product.Name) || product.Name.Length > 120 ||
             product.PriceCents is < 1 or > 1000000 || product.Description is null || product.Description.Length > 4000)
             throw new BusinessFault("invalid_product");
+    }
+    public static void Validate(ProductChange change)
+    {
+        if((change.Description is null && change.Available is null) || change.Description is {Length:>4000})
+            throw new BusinessFault("invalid_product_change");
     }
     public static string Fingerprint(PlaceOrder input)
     {
@@ -71,6 +77,7 @@ public interface IStore
     Task<IReadOnlyList<Product>> Products(CancellationToken ct);
     Task<Product?> Product(string sku, CancellationToken ct);
     Task PutProduct(Product product, CancellationToken ct);
+    Task ChangeProduct(string sku, ProductChange change, CancellationToken ct);
     Task<Purchase?> Find(string owner, string requestKey, CancellationToken ct);
     Task<Purchase> Insert(Purchase order, PlaceOrder input, CancellationToken ct);
     Task<IReadOnlyList<Purchase>> Orders(string? owner, CancellationToken ct);
@@ -89,6 +96,16 @@ public sealed class MemoryStore : IStore
     public Task<IReadOnlyList<Product>> Products(CancellationToken ct) { lock(gate) return Task.FromResult<IReadOnlyList<Product>>(products.Values.OrderBy(p=>p.Sku).ToArray()); }
     public Task<Product?> Product(string sku, CancellationToken ct) { lock(gate) return Task.FromResult(products.GetValueOrDefault(sku)); }
     public Task PutProduct(Product product, CancellationToken ct) { Rules.Validate(product); lock(gate) products[product.Sku]=product; return Task.CompletedTask; }
+    public Task ChangeProduct(string sku,ProductChange change,CancellationToken ct)
+    {
+        Rules.Validate(change);
+        lock(gate)
+        {
+            var current=products.GetValueOrDefault(sku)??throw new BusinessFault("product_not_found",404);
+            products[sku]=current with {Description=change.Description??current.Description,Available=change.Available??current.Available};
+        }
+        return Task.CompletedTask;
+    }
     public Task<Purchase?> Find(string owner, string key, CancellationToken ct) { lock(gate) return Task.FromResult(orders.Values.SingleOrDefault(o=>o.Owner==owner && o.RequestKey==key)); }
     public Task<Purchase> Insert(Purchase order, PlaceOrder input, CancellationToken ct)
     {
