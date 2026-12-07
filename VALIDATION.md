@@ -10,6 +10,6 @@ The additional offline preparation helpers have locally passed template generati
 
 No AWS deployment, live Cognito sign-in, real model invocation, alert delivery, database failover or multi-cloud failover has been performed for this status record. CloudFormation and pipeline files are reviewable implementation artifacts with stated prerequisites, not evidence that a live environment exists.
 
-Native PostgreSQL tests use a disposable loopback database. Browser tests use the Development identity and memory-store checkpoint. They do not establish production identity or durable browser-to-cloud behavior.
+Native PostgreSQL tests use a dedicated disposable loopback PostgreSQL instance. Their migration fixture also initializes cluster-wide roles, so a separate database name alone is not the complete isolation boundary. Browser tests use the Development identity and memory-store checkpoint. They do not establish production identity or durable browser-to-cloud behavior.
 
 The subsequent technical correction uses staff-authorized partial product edits: reviewed text preserves newer price/availability, and independent SQL field edits do not overwrite one another. Native HTTP, actual PostgreSQL and the browser journey passed locally. Read-only application roots and non-root temporary-volume permissions are now also exercised by the container workflow, including a separate retained-monolith image. Inspect the completed run for the revision before claiming these later image checks passed.

@@ -12,11 +12,11 @@ test('a customer order is owned, accepted and dispatched; AI remains reviewed',a
  const card=staff.locator('article').filter({hasText:id});await card.getByRole('button',{name:'Accept',exact:true}).click();
  await card.getByRole('button',{name:'Mark dispatched',exact:true}).click();await expect(card).toContainText('Dispatched · version 3');
  await staff.getByRole('button',{name:'Draft a description',exact:true}).first().click();await staff.getByRole('heading',{name:'Review the suggested description'}).waitFor();
- const product=await (await staff.request.get('http://127.0.0.1:5080/api/products/NOTEBOOK-01')).json();
- const changed=await staff.request.put('http://127.0.0.1:5080/api/products/NOTEBOOK-01',{headers:{'X-Demo-User':'operator','X-Demo-Role':'staff'},data:{...product,priceCents:900,available:false}});expect(changed.ok()).toBeTruthy();
+ const product=await (await staff.request.get('http://127.0.0.1:3002/api/products/NOTEBOOK-01')).json();
+ const changed=await staff.request.put('http://127.0.0.1:3002/api/products/NOTEBOOK-01',{headers:{'X-Demo-User':'operator','X-Demo-Role':'staff'},data:{...product,priceCents:900,available:false}});expect(changed.ok()).toBeTruthy();
  await staff.getByRole('button',{name:'Save reviewed description',exact:true}).click();
- const saved=await (await staff.request.get('http://127.0.0.1:5080/api/products/NOTEBOOK-01')).json();expect(saved.priceCents).toBe(900);expect(saved.available).toBe(false);
- await staff.request.put('http://127.0.0.1:5080/api/products/NOTEBOOK-01',{headers:{'X-Demo-User':'operator','X-Demo-Role':'staff'},data:product});
+ const saved=await (await staff.request.get('http://127.0.0.1:3002/api/products/NOTEBOOK-01')).json();expect(saved.priceCents).toBe(900);expect(saved.available).toBe(false);
+ await staff.request.put('http://127.0.0.1:3002/api/products/NOTEBOOK-01',{headers:{'X-Demo-User':'operator','X-Demo-Role':'staff'},data:product});
  await customer.getByRole('button',{name:'Refresh',exact:true}).click();await expect(customer.locator('article').filter({hasText:id})).toContainText('Dispatched · version 3');
  await customer.getByLabel('Synthetic user').fill('other-'+randomUUID());await expect(customer.getByText('No orders to display.',{exact:true})).toBeVisible();
  await customer.setViewportSize({width:360,height:900});const sizes=await customer.evaluate(()=>({viewport:document.documentElement.clientWidth,scroll:document.documentElement.scrollWidth}));expect(sizes.scroll).toBeLessThanOrEqual(sizes.viewport);
