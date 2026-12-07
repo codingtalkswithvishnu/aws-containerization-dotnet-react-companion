@@ -1,0 +1,11 @@
+version: 0.2
+phases:
+  build:
+    commands:
+      - >-
+        docker run --rm --network host
+        -v "$PWD:/source" -w /source
+        -e DB_HOST -e DB_NAME -e DB_ADMIN_USER -e DB_ADMIN_PASSWORD
+        -e CATALOG_DB_PASSWORD -e ORDERS_DB_PASSWORD -e SHOP_SEED_SYNTHETIC_TARGET
+        mcr.microsoft.com/dotnet/sdk:10.0.404
+        sh -c 'dotnet restore src/Shop.DataTool/Shop.DataTool.csproj --locked-mode && dotnet run --no-restore --project src/Shop.DataTool -- initialize-cloud-target'

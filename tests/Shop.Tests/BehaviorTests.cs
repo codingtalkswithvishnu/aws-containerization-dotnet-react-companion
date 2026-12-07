@@ -84,6 +84,8 @@ public sealed class BehaviorTests
         });
         await app.StartAsync();using var client=new HttpClient{BaseAddress=new Uri(app.Urls.Single())};
         Assert.Equal(HttpStatusCode.OK,(await client.GetAsync("/health/ready")).StatusCode);
+        var configuration=await client.GetAsync("/config.json");configuration.EnsureSuccessStatusCode();
+        Assert.True(configuration.Headers.CacheControl?.NoStore);
         Assert.Equal(HttpStatusCode.Unauthorized,(await client.GetAsync("/api/orders")).StatusCode);
         client.DefaultRequestHeaders.Add("X-Demo-User","alice");
         Assert.Equal(HttpStatusCode.Forbidden,(await client.PutAsJsonAsync("/api/products/NOTEBOOK-01",Notebook)).StatusCode);

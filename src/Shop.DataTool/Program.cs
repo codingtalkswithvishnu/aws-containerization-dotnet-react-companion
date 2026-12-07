@@ -2,22 +2,31 @@ using Npgsql;
 using System.Security.Cryptography;
 using System.Text;
 
-if(args.Length!=1 || args[0] is not ("initialize" or "initialize-target" or "copy-catalog" or "copy-orders"))
-    throw new ArgumentException("Use initialize, initialize-target, copy-catalog or copy-orders from the companion root");
-var connection=Environment.GetEnvironmentVariable("SHOP_ADMIN_CONNECTION")??throw new InvalidOperationException("SHOP_ADMIN_CONNECTION required");
+if(args.Length!=1 || args[0] is not ("initialize" or "initialize-target" or "initialize-cloud-target" or "copy-catalog" or "copy-orders"))
+    throw new ArgumentException("Use initialize, initialize-target, initialize-cloud-target, copy-catalog or copy-orders from the companion root");
+var cloud=args[0]=="initialize-cloud-target";
+string Required(string name)=>Environment.GetEnvironmentVariable(name)??throw new InvalidOperationException(name+" required");
+var connection=Environment.GetEnvironmentVariable("SHOP_ADMIN_CONNECTION");
+if(connection is null)
+{
+    if(!cloud)throw new InvalidOperationException("SHOP_ADMIN_CONNECTION required");
+    connection=new NpgsqlConnectionStringBuilder{Host=Required("DB_HOST"),Database=Required("DB_NAME"),Username=Required("DB_ADMIN_USER"),Password=Required("DB_ADMIN_PASSWORD"),SslMode=SslMode.VerifyFull,RootCertificate=Path.GetFullPath("certs/rds.pem"),Timeout=10,CommandTimeout=60,MaxPoolSize=2}.ConnectionString;
+}
 await using var source=NpgsqlDataSource.Create(connection);
 await using var database=await source.OpenConnectionAsync();
 await using(var timezone=new NpgsqlCommand("SET TIME ZONE 'UTC'",database))await timezone.ExecuteNonQueryAsync();
-if(args[0] is "initialize" or "initialize-target")
+if(args[0] is "initialize" or "initialize-target" or "initialize-cloud-target")
 {
-    var schema=await File.ReadAllTextAsync("scripts/schema.sql");
+    var schema=await File.ReadAllTextAsync("scripts/target-schema.sql");
+    if(!cloud)schema+="\n"+await File.ReadAllTextAsync("scripts/schema.sql");
     await using(var command=new NpgsqlCommand(schema,database))await command.ExecuteNonQueryAsync();
-    if(args[0]=="initialize-target")
+    if(args[0]=="initialize-target" || (cloud && Environment.GetEnvironmentVariable("SHOP_SEED_SYNTHETIC_TARGET")=="true"))
     {
         await using var seed=new NpgsqlCommand(await File.ReadAllTextAsync("scripts/seed-target.sql"),database);await seed.ExecuteNonQueryAsync();
     }
     foreach(var (name,variable,schemaName,table) in new[]{("catalog_runtime","CATALOG_DB_PASSWORD","catalog","products"),("orders_runtime","ORDERS_DB_PASSWORD","orders","purchases"),("legacy_runtime","LEGACY_DB_PASSWORD","legacy","")})
     {
+        if(cloud && schemaName=="legacy")continue;
         var password=Environment.GetEnvironmentVariable(variable)??throw new InvalidOperationException(variable+" required");
         await using var format=new NpgsqlCommand("SELECT format('DO $block$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname=%L) THEN CREATE ROLE %I LOGIN; END IF; END $block$; ALTER ROLE %I PASSWORD %L', $1::text,$1::text,$1::text,$2::text)",database);
         format.Parameters.Add(new NpgsqlParameter{Value=name});format.Parameters.Add(new NpgsqlParameter{Value=password});

@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: local-learning-only
     volumes:
       - shop-data:/var/lib/postgresql/data
+      - ./scripts/target-schema.sql:/docker-entrypoint-initdb.d/00-target-schema.sql:ro
       - ./scripts/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
       - ./scripts/seed-target.sql:/docker-entrypoint-initdb.d/02-seed-target.sql:ro
     healthcheck:

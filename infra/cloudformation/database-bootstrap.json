@@ -1,0 +1,344 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Manually invoked fresh-target database bootstrap under separate authority. Supply exactly the two learning private subnets. No legacy login; seed is opt-in; never part of routine delivery.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "PrivateSubnetIds": {
+      "Type": "List<AWS::EC2::Subnet::Id>"
+    },
+    "DatabaseSecurityGroupId": {
+      "Type": "AWS::EC2::SecurityGroup::Id"
+    },
+    "DbHost": {
+      "Type": "String"
+    },
+    "AdminSecretArn": {
+      "Type": "String"
+    },
+    "CatalogSecretArn": {
+      "Type": "String"
+    },
+    "OrdersSecretArn": {
+      "Type": "String"
+    },
+    "SourceRevision": {
+      "Type": "String",
+      "AllowedPattern": "[a-f0-9]{40}",
+      "Description": "Reviewed companion Git commit, never a moving branch"
+    },
+    "SeedSyntheticTarget": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Description": "Use true only for a fresh synthetic learning target; false for inherited-data transfer"
+    }
+  },
+  "Resources": {
+    "RunnerGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "GroupDescription": "Database bootstrap runner; no inbound connections"
+      }
+    },
+    "DatabaseIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Properties": {
+        "GroupId": {
+          "Ref": "DatabaseSecurityGroupId"
+        },
+        "SourceSecurityGroupId": {
+          "Ref": "RunnerGroup"
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 5432,
+        "ToPort": 5432
+      }
+    },
+    "Log": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "LogGroupName": {
+          "Fn::Sub": "/everyday-shop/${AWS::StackName}/bootstrap"
+        },
+        "RetentionInDays": 14
+      }
+    },
+    "Role": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "codebuild.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "scoped-access",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:/everyday-shop/${AWS::StackName}/bootstrap:*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "secretsmanager:GetSecretValue"
+                  ],
+                  "Resource": [
+                    {
+                      "Ref": "AdminSecretArn"
+                    },
+                    {
+                      "Ref": "CatalogSecretArn"
+                    },
+                    {
+                      "Ref": "OrdersSecretArn"
+                    }
+                  ]
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ec2:CreateNetworkInterface",
+                    "ec2:DescribeDhcpOptions",
+                    "ec2:DescribeNetworkInterfaces",
+                    "ec2:DeleteNetworkInterface",
+                    "ec2:DescribeSubnets",
+                    "ec2:DescribeSecurityGroups",
+                    "ec2:DescribeVpcs",
+                    "ec2:DescribeRouteTables"
+                  ],
+                  "Resource": "*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "ec2:CreateNetworkInterfacePermission",
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+                  },
+                  "Condition": {
+                    "StringEquals": {
+                      "ec2:AuthorizedService": "codebuild.amazonaws.com"
+                    },
+                    "ArnEquals": {
+                      "ec2:Subnet": [
+                        {
+                          "Fn::Sub": [
+                            "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${Subnet}",
+                            {
+                              "Subnet": {
+                                "Fn::Select": [
+                                  0,
+                                  {
+                                    "Ref": "PrivateSubnetIds"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        },
+                        {
+                          "Fn::Sub": [
+                            "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${Subnet}",
+                            {
+                              "Subnet": {
+                                "Fn::Select": [
+                                  1,
+                                  {
+                                    "Ref": "PrivateSubnetIds"
+                                  }
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Build": {
+      "Type": "AWS::CodeBuild::Project",
+      "Properties": {
+        "ServiceRole": {
+          "Fn::GetAtt": [
+            "Role",
+            "Arn"
+          ]
+        },
+        "TimeoutInMinutes": 15,
+        "QueuedTimeoutInMinutes": 30,
+        "ConcurrentBuildLimit": 1,
+        "Artifacts": {
+          "Type": "NO_ARTIFACTS"
+        },
+        "Source": {
+          "Type": "GITHUB",
+          "Location": "https://github.com/codingtalkswithvishnu/aws-containerization-dotnet-react-companion.git",
+          "BuildSpec": "buildspec.database-bootstrap.yml",
+          "ReportBuildStatus": false
+        },
+        "SourceVersion": {
+          "Ref": "SourceRevision"
+        },
+        "Environment": {
+          "Type": "LINUX_CONTAINER",
+          "ComputeType": "BUILD_GENERAL1_SMALL",
+          "Image": "aws/codebuild/standard:7.0",
+          "PrivilegedMode": true,
+          "EnvironmentVariables": [
+            {
+              "Name": "DB_HOST",
+              "Type": "PLAINTEXT",
+              "Value": {
+                "Ref": "DbHost"
+              }
+            },
+            {
+              "Name": "DB_NAME",
+              "Type": "PLAINTEXT",
+              "Value": "shop"
+            },
+            {
+              "Name": "SHOP_SEED_SYNTHETIC_TARGET",
+              "Type": "PLAINTEXT",
+              "Value": {
+                "Ref": "SeedSyntheticTarget"
+              }
+            },
+            {
+              "Name": "DB_ADMIN_USER",
+              "Type": "SECRETS_MANAGER",
+              "Value": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Ref": "AdminSecretArn"
+                    },
+                    ":username"
+                  ]
+                ]
+              }
+            },
+            {
+              "Name": "DB_ADMIN_PASSWORD",
+              "Type": "SECRETS_MANAGER",
+              "Value": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Ref": "AdminSecretArn"
+                    },
+                    ":password"
+                  ]
+                ]
+              }
+            },
+            {
+              "Name": "CATALOG_DB_PASSWORD",
+              "Type": "SECRETS_MANAGER",
+              "Value": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Ref": "CatalogSecretArn"
+                    },
+                    ":password"
+                  ]
+                ]
+              }
+            },
+            {
+              "Name": "ORDERS_DB_PASSWORD",
+              "Type": "SECRETS_MANAGER",
+              "Value": {
+                "Fn::Join": [
+                  "",
+                  [
+                    {
+                      "Ref": "OrdersSecretArn"
+                    },
+                    ":password"
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        "VpcConfig": {
+          "VpcId": {
+            "Ref": "VpcId"
+          },
+          "Subnets": {
+            "Ref": "PrivateSubnetIds"
+          },
+          "SecurityGroupIds": [
+            {
+              "Ref": "RunnerGroup"
+            }
+          ]
+        },
+        "LogsConfig": {
+          "CloudWatchLogs": {
+            "Status": "ENABLED",
+            "GroupName": {
+              "Ref": "Log"
+            }
+          }
+        }
+      },
+      "DependsOn": "DatabaseIngress"
+    }
+  },
+  "Outputs": {
+    "ProjectName": {
+      "Value": {
+        "Ref": "Build"
+      }
+    },
+    "BootstrapRoleArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "Role",
+          "Arn"
+        ]
+      }
+    },
+    "LogGroup": {
+      "Value": {
+        "Ref": "Log"
+      }
+    }
+  }
+}

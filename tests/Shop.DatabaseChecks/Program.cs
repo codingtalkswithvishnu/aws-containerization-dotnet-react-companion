@@ -12,6 +12,7 @@ await using(var admin=NpgsqlDataSource.Create(bootstrap.ConnectionString))
     if((long)(await exists.ExecuteScalarAsync())! ==0){await using var create=admin.CreateCommand("CREATE DATABASE shop_test");await create.ExecuteNonQueryAsync();}
 }
 await using var source=NpgsqlDataSource.Create(value);
+await using(var target=source.CreateCommand(await File.ReadAllTextAsync("scripts/target-schema.sql")))await target.ExecuteNonQueryAsync();
 await using(var schema=source.CreateCommand(await File.ReadAllTextAsync("scripts/schema.sql")))await schema.ExecuteNonQueryAsync();
 await using(var seed=source.CreateCommand(await File.ReadAllTextAsync("scripts/seed-target.sql")))await seed.ExecuteNonQueryAsync();
 var checks=0;
@@ -89,18 +90,34 @@ await using(var admin=NpgsqlDataSource.Create(bootstrap.ConnectionString))
     try
     {
         var migrationConnection=new NpgsqlConnectionStringBuilder(value){Database=migrationName}.ConnectionString;
-        async Task<int> Tool(string mode,bool writersStopped)
+        async Task<int> Tool(string mode,bool writersStopped,bool seed=false)
         {
             var start=new System.Diagnostics.ProcessStartInfo("dotnet"){RedirectStandardOutput=true,RedirectStandardError=true,UseShellExecute=false};
             foreach(var argument in new[]{"run","--project","src/Shop.DataTool","--",mode})start.ArgumentList.Add(argument);
             start.Environment["SHOP_ADMIN_CONNECTION"]=migrationConnection;
             foreach(var name in new[]{"CATALOG_DB_PASSWORD","ORDERS_DB_PASSWORD","LEGACY_DB_PASSWORD"})start.Environment[name]="synthetic-migration-"+Guid.NewGuid().ToString("N");
+            if(mode=="initialize-cloud-target")start.Environment.Remove("LEGACY_DB_PASSWORD");
+            start.Environment["SHOP_SEED_SYNTHETIC_TARGET"]=seed?"true":"false";
             start.Environment["SHOP_WRITERS_STOPPED"]=writersStopped?"true":"false";
             using var process=System.Diagnostics.Process.Start(start)!;
             var stdout=process.StandardOutput.ReadToEndAsync();var stderr=process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();await Task.WhenAll(stdout,stderr);
             if(mode=="initialize" && process.ExitCode!=0)throw new Exception("Migration initialization failed: "+await stderr);
             return process.ExitCode;
+        }
+        Check(await Tool("initialize-cloud-target",false)==0,"cloud target bootstrap needs no legacy password");
+        await using(var targetOnly=NpgsqlDataSource.Create(migrationConnection))
+        {
+            await using var state=targetOnly.CreateCommand("SELECT (SELECT count(*) FROM pg_namespace WHERE nspname='legacy'),(SELECT count(*) FROM catalog.products),(SELECT count(*) FROM orders.purchases),has_table_privilege('catalog_runtime','catalog.products','UPDATE'),has_table_privilege('orders_runtime','orders.purchases','INSERT')");
+            await using var reader=await state.ExecuteReaderAsync();await reader.ReadAsync();
+            Check(reader.GetInt64(0)==0 && reader.GetInt64(1)==0 && reader.GetInt64(2)==0 && reader.GetBoolean(3) && reader.GetBoolean(4),"cloud bootstrap creates target grants without legacy schema or implicit seed");
+        }
+        Check(await Tool("initialize-cloud-target",false,true)==0,"synthetic cloud seed is explicitly enabled");
+        await using(var seeded=NpgsqlDataSource.Create(migrationConnection))
+        {
+            await using var fixture=seeded.CreateCommand("SELECT count(*) FROM catalog.products WHERE sku='NOTEBOOK-01'");
+            Check((long)(await fixture.ExecuteScalarAsync())! ==1,"explicit cloud fixture supplies the known product");
+            await using var clear=seeded.CreateCommand("DELETE FROM catalog.products");await clear.ExecuteNonQueryAsync();
         }
         Check(await Tool("initialize",false)==0,"migration initialization creates empty target schemas and scoped logins");
         await using var migrated=NpgsqlDataSource.Create(migrationConnection);

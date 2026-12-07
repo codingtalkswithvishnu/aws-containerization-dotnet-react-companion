@@ -91,7 +91,11 @@ public static class ShopApplication
         app.MapGet("/health/live",()=>Results.Ok(new{status="alive",service=kind.ToString()}));
         if(kind is ServiceKind.Legacy or ServiceKind.Catalog)
         {
-            object BrowserConfig()=>new{demoAuth=builder.Configuration.GetValue<bool>("DemoAuth"),draftsEnabled=draftMode!="Disabled",apiBase="",authDomain=builder.Configuration["Auth:Domain"]??"",clientId=builder.Configuration["Auth:ClientId"]??""};
+            object BrowserConfig(HttpContext context)
+            {
+                context.Response.Headers.CacheControl="no-store";
+                return new{demoAuth=builder.Configuration.GetValue<bool>("DemoAuth"),draftsEnabled=draftMode!="Disabled",apiBase="",authDomain=builder.Configuration["Auth:Domain"]??"",clientId=builder.Configuration["Auth:ClientId"]??""};
+            }
             app.MapGet("/config.json",BrowserConfig);
             app.MapGet("/staff/config.json",BrowserConfig);
         }

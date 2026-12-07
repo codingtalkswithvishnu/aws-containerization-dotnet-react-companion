@@ -20,6 +20,9 @@ class Handler(BaseHTTPRequestHandler):
         except urllib.error.HTTPError as error:response=error
         except (urllib.error.URLError,TimeoutError):self.send_error(503);return
         with response:
-            body=response.read();self.send_response(response.status);self.send_header('Content-Type',response.headers.get('Content-Type','application/json'));self.send_header('Content-Length',str(len(body)));self.end_headers();self.wfile.write(body)
+            body=response.read();self.send_response(response.status);self.send_header('Content-Type',response.headers.get('Content-Type','application/json'));self.send_header('Content-Length',str(len(body)))
+            for name in ['X-Trace-Id','Cache-Control']:
+                if response.headers.get(name):self.send_header(name,response.headers[name])
+            self.end_headers();self.wfile.write(body)
     do_GET=do_POST=do_PUT=do_PATCH=forward
 ThreadingHTTPServer(('127.0.0.1',args.port),Handler).serve_forever()
