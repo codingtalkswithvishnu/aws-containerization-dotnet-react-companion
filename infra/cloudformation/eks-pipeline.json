@@ -214,6 +214,7 @@
                     "ec2:DescribeSecurityGroups",
                     "ec2:DescribeSubnets",
                     "ec2:DescribeVpcs",
+                    "ec2:DescribeRouteTables",
                     "ec2:CreateNetworkInterfacePermission"
                   ],
                   "Resource": "*"
@@ -382,6 +383,7 @@
                     "ec2:DescribeSecurityGroups",
                     "ec2:DescribeSubnets",
                     "ec2:DescribeVpcs",
+                    "ec2:DescribeRouteTables",
                     "ec2:CreateNetworkInterfacePermission"
                   ],
                   "Resource": "*"

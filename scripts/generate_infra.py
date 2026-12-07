@@ -144,7 +144,7 @@ p={'ConnectionArn':parameter(),'FullRepositoryId':parameter(Description='owner/r
 bucket_arn=attr('Artifacts','Arn');objects=join([bucket_arn,'/*'],'')
 ecr_arn=sub('arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${RepositoryPrefix}-*')
 cluster_arn=sub('arn:${AWS::Partition}:eks:${AWS::Region}:${AWS::AccountId}:cluster/${ClusterName}')
-network_actions=['ec2:CreateNetworkInterface','ec2:DeleteNetworkInterface','ec2:DescribeNetworkInterfaces','ec2:DescribeDhcpOptions','ec2:DescribeSecurityGroups','ec2:DescribeSubnets','ec2:DescribeVpcs','ec2:CreateNetworkInterfacePermission']
+network_actions=['ec2:CreateNetworkInterface','ec2:DeleteNetworkInterface','ec2:DescribeNetworkInterfaces','ec2:DescribeDhcpOptions','ec2:DescribeSecurityGroups','ec2:DescribeSubnets','ec2:DescribeVpcs','ec2:DescribeRouteTables','ec2:CreateNetworkInterfacePermission']
 r={'Artifacts':resource('AWS::S3::Bucket',BucketEncryption={'ServerSideEncryptionConfiguration':[{'ServerSideEncryptionByDefault':{'SSEAlgorithm':'AES256'}}]},VersioningConfiguration={'Status':'Enabled'},PublicAccessBlockConfiguration={'BlockPublicAcls':True,'BlockPublicPolicy':True,'IgnorePublicAcls':True,'RestrictPublicBuckets':True}),
    'RunnerSecurityGroup':resource('AWS::EC2::SecurityGroup',VpcId=ref('VpcId'),GroupDescription='Dedicated delivery runner; outbound only'),
    'RunnerClusterIngress':resource('AWS::EC2::SecurityGroupIngress',GroupId=ref('ClusterSecurityGroupId'),SourceSecurityGroupId=ref('RunnerSecurityGroup'),IpProtocol='tcp',FromPort=443,ToPort=443),
