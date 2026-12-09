@@ -322,7 +322,9 @@
                 "awslogs-region": {
                   "Ref": "AWS::Region"
                 },
-                "awslogs-stream-prefix": "catalog"
+                "awslogs-stream-prefix": "catalog",
+                "mode": "non-blocking",
+                "max-buffer-size": "25m"
               }
             },
             "ReadonlyRootFilesystem": true,
@@ -706,7 +708,9 @@
                 "awslogs-region": {
                   "Ref": "AWS::Region"
                 },
-                "awslogs-stream-prefix": "orders"
+                "awslogs-stream-prefix": "orders",
+                "mode": "non-blocking",
+                "max-buffer-size": "25m"
               }
             },
             "ReadonlyRootFilesystem": true,
@@ -1055,7 +1059,9 @@
                 "awslogs-region": {
                   "Ref": "AWS::Region"
                 },
-                "awslogs-stream-prefix": "customer"
+                "awslogs-stream-prefix": "customer",
+                "mode": "non-blocking",
+                "max-buffer-size": "25m"
               }
             },
             "ReadonlyRootFilesystem": true,
@@ -1327,7 +1333,9 @@
                 "awslogs-region": {
                   "Ref": "AWS::Region"
                 },
-                "awslogs-stream-prefix": "staff"
+                "awslogs-stream-prefix": "staff",
+                "mode": "non-blocking",
+                "max-buffer-size": "25m"
               }
             },
             "ReadonlyRootFilesystem": true,

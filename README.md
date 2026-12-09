@@ -72,3 +72,9 @@ Native checks do not prove a Docker/Podman image ran, a Kubernetes controller re
 ## Private database preparation
 
 `database-bootstrap.json` defines a manually invoked CodeBuild administration job for the two learning private subnets, pinned to a reviewed 40-character source commit. It reads only the selected admin, Catalog and Orders secrets. Its `initialize-cloud-target` action uses verified TLS to create target tables and scoped runtime logins without a legacy schema/login. Synthetic seeding is opt-in (`SeedSyntheticTarget=true`); the default leaves target data empty. It is not a migration pipeline or a routine delivery stage. Project/source/buildspec/start-override authority is administrative authority; remove or disable that access and its ingress after the approved work. See the book for change-set, start-build and result checks. The route is generated/linted and its database behavior is checked locally, not deployed on AWS.
+
+## Offline ECS release preparation
+
+`python3 scripts/prepare_ecs_release.py ecs-dev.parameters.json release-images.json --output artifacts/ecs-dev.release.parameters.json` merges exactly four private ECR digest references into a reviewed ECS CloudFormation parameter list. It preserves non-image target values, rejects incomplete/tagged images and unknown/duplicate parameters, and refuses to overwrite an output. Review target values and the change set before deployment. It calls no AWS API and is not an ECS pipeline installation. CloudFormation remains the supplied ECS resource owner.
+
+The ECS generator explicitly sets non-blocking `awslogs` delivery and a `25m` buffer per application container. Account for buffer memory and possible record loss; local template checks do not establish live delivery-outage behavior. The pipeline's registry review and final operating acceptance remain manual.

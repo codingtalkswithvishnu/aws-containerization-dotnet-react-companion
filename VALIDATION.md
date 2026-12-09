@@ -13,3 +13,13 @@ No AWS deployment, live Cognito sign-in, real model invocation, alert delivery, 
 Native PostgreSQL tests use a dedicated disposable loopback PostgreSQL instance. Their migration fixture also initializes cluster-wide roles, so a separate database name alone is not the complete isolation boundary. Browser tests use the Development identity and memory-store checkpoint. They do not establish production identity or durable browser-to-cloud behavior.
 
 The subsequent technical correction uses staff-authorized partial product edits: reviewed text preserves newer price/availability, and independent SQL field edits do not overwrite one another. Native HTTP, actual PostgreSQL and the browser journey passed locally. Read-only application roots, non-root temporary-volume permissions and the retained-monolith image passed in the linked hosted run.
+
+## Revision checks — 10 December 2026
+
+The revised ECS generator and all four task definitions explicitly select non-blocking awslogs delivery with a 25m buffer. All 14 generated CloudFormation templates passed cfn-lint; regeneration was byte-for-byte stable. Kubernetes rendering and Python/shell syntax checks passed. These are local/static checks, not a delivery-outage or AWS deployment result.
+
+The offline ECS release-preparation helper passed nine functional CLI cases: a complete digest merge retaining target values, refusal to overwrite output, malformed release/images, incomplete images, mutable tags, duplicate/unknown parameters and unreviewed target placeholders. It calls no AWS API.
+
+The existing .NET behavior suite passed 20 tests. A fresh loopback-only disposable PostgreSQL instance passed 28 database/controlled-migration checks. The native browser customer/staff/draft journey passed, frontend builds passed, and npm audit reported zero known vulnerabilities. Local draft evidence remains deterministic; no live model call, AgentCore runtime, SageMaker endpoint, AWS alert delivery, restore or second-cloud failover is claimed.
+
+Earlier hosted Docker/rootless Podman evidence remains separately identified in this file; it must not be represented as a new local container run. The release revision and any new hosted result are recorded with the repository commit and CI run.
